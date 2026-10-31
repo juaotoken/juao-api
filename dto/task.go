@@ -58,6 +58,16 @@ type TaskDto struct {
 	Data            json.RawMessage `json:"data"`
 	AdminInfo       *TaskAdminInfo  `json:"admin_info,omitempty"`
 	RootInfo        *TaskRootInfo   `json:"root_info,omitempty"`
+	// Cost is the undiscounted price / group discount / charged quota a task
+	// log shows. Tasks created before the field existed leave it nil.
+	Cost *TaskCost `json:"cost,omitempty"`
+}
+
+// TaskCost mirrors model.TaskCostSummary on the wire.
+type TaskCost struct {
+	OriginalQuota float64 `json:"original_quota"`
+	Discount      float64 `json:"discount"`
+	ConsumedQuota int     `json:"consumed_quota"`
 }
 
 type TaskPluginInfo struct {
@@ -80,9 +90,12 @@ type TaskPluginRuntimeInfo struct {
 }
 
 type TaskAdminInfo struct {
-	RequestID   string          `json:"request_id,omitempty"`
-	RequestPath string          `json:"request_path,omitempty"`
-	TaskPlugin  *TaskPluginInfo `json:"task_plugin,omitempty"`
+	RequestID   string `json:"request_id,omitempty"`
+	RequestPath string `json:"request_path,omitempty"`
+	// UserAgent is the submitting client's User-Agent. Admin-only: the task
+	// log's admin_info section is stripped for non-admin viewers.
+	UserAgent  string          `json:"user_agent,omitempty"`
+	TaskPlugin *TaskPluginInfo `json:"task_plugin,omitempty"`
 }
 
 type TaskRootInfo struct {

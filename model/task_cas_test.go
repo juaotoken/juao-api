@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"sync"
 	"testing"
@@ -345,4 +346,96 @@ func TestUpdateWithStatus_PersistsPluginStateAndPollFailures(t *testing.T) {
 	assert.EqualValues(t, TaskStatusInProgress, reloaded.Status)
 	assert.JSONEq(t, `{"req_key":"new"}`, string(reloaded.PrivateData.PluginState))
 	assert.Equal(t, 4, reloaded.PrivateData.PollFailures)
+}
+
+func TestTaskCostSummaryPersistsThroughPrivateData(t *testing.T) {
+	truncateTables(t)
+
+	task := &Task{
+		TaskID: "task_cost_summary",
+		Status: TaskStatusInProgress,
+		Data:   json.RawMessage(`{}`),
+		PrivateData: TaskPrivateData{
+			CostSummary: &TaskCostSummary{OriginalQuota: 1000, Discount: 0.9, ConsumedQuota: 900},
+		},
+	}
+	insertTask(t, task)
+
+	var reloaded Task
+	require.NoError(t, DB.First(&reloaded, task.ID).Error)
+	require.NotNil(t, reloaded.PrivateData.CostSummary)
+	assert.Equal(t, 1000.0, reloaded.PrivateData.CostSummary.OriginalQuota)
+	assert.Equal(t, 0.9, reloaded.PrivateData.CostSummary.Discount)
+	assert.Equal(t, 900, reloaded.PrivateData.CostSummary.ConsumedQuota)
+}
+
+func TestTaskUpdatePrivateDataPersistsOnlyCostSummary(t *testing.T) {
+	truncateTables(t)
+
+	task := &Task{
+		TaskID: "task_cost_update",
+		Status: TaskStatusInProgress,
+		Data:   json.RawMessage(`{}`),
+		PrivateData: TaskPrivateData{
+			UpstreamTaskID: "upstream-keep",
+			NodeName:       "node-keep",
+		},
+	}
+	insertTask(t, task)
+
+	task.PrivateData.CostSummary = &TaskCostSummary{OriginalQuota: 2000, Discount: 0.8, ConsumedQuota: 1600}
+	require.NoError(t, task.UpdatePrivateData())
+
+	var reloaded Task
+	require.NoError(t, DB.First(&reloaded, task.ID).Error)
+	require.NotNil(t, reloaded.PrivateData.CostSummary)
+	assert.Equal(t, 1600, reloaded.PrivateData.CostSummary.ConsumedQuota)
+	assert.Equal(t, "upstream-keep", reloaded.PrivateData.UpstreamTaskID)
+	assert.Equal(t, "node-keep", reloaded.PrivateData.NodeName)
+}
+
+func TestNewTaskCostSummaryDerivesOriginalFromCharge(t *testing.T) {
+	summary := NewTaskCostSummary(900, 0.9, nil)
+
+	require.NotNil(t, summary)
+	assert.InDelta(t, 1000.0, summary.OriginalQuota, 1e-9)
+	assert.Equal(t, 0.9, summary.Discount)
+	assert.Equal(t, 900, summary.ConsumedQuota)
+}
+
+func TestNewTaskCostSummaryPrefersReportedOriginal(t *testing.T) {
+	original := 18711000.0
+	summary := NewTaskCostSummary(18788963, 1, &original)
+
+	require.NotNil(t, summary)
+	assert.Equal(t, 18711000.0, summary.OriginalQuota)
+	assert.Equal(t, 18788963, summary.ConsumedQuota)
+}
+
+func TestNewTaskCostSummaryNormalizesUnusableDiscount(t *testing.T) {
+	for name, discount := range map[string]float64{
+		"zero":     0,
+		"negative": -0.5,
+		"nan":      math.NaN(),
+		"inf":      math.Inf(1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			summary := NewTaskCostSummary(500, discount, nil)
+
+			require.NotNil(t, summary)
+			assert.Equal(t, 1.0, summary.Discount)
+			assert.Equal(t, 500.0, summary.OriginalQuota)
+			assert.False(t, math.IsNaN(summary.OriginalQuota))
+		})
+	}
+}
+
+func TestTaskCostSummaryWithConsumedKeepsOriginal(t *testing.T) {
+	original := 2000.0
+	refunded := NewTaskCostSummary(1800, 0.9, &original).WithConsumed(0)
+
+	require.NotNil(t, refunded)
+	assert.Equal(t, 2000.0, refunded.OriginalQuota)
+	assert.Equal(t, 0.9, refunded.Discount)
+	assert.Zero(t, refunded.ConsumedQuota)
 }

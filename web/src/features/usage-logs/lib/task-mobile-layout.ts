@@ -30,4 +30,7 @@ export const TASK_MOBILE_SUMMARY_FIELDS: readonly TaskMobileSummaryField[] = [
   { id: 'duration', label: 'Duration', primaryOnly: true },
   { id: 'progress', label: 'Progress' },
   { id: 'artifacts', label: 'Artifacts' },
+  { id: 'original_cost', label: 'Original Price' },
+  { id: 'discount', label: 'Discount' },
+  { id: 'consumed_cost', label: 'Consumed' },
 ]

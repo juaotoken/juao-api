@@ -27,6 +27,11 @@ import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { taskActionMapper, taskStatusMapper } from '../../lib/mappers'
+import {
+  formatTaskConsumedCost,
+  formatTaskDiscount,
+  formatTaskOriginalCost,
+} from '../../lib/task-cost'
 import { resolveTaskDetailAccess } from '../../lib/task-details'
 import type { TaskLog } from '../../types'
 import { PluginAuthorLink } from '../plugin-author-link'
@@ -155,6 +160,25 @@ export function TaskDetailsDialog(props: TaskDetailsDialogProps) {
               mono
             />
           ) : null}
+          {props.log.cost ? (
+            <>
+              <DetailRow
+                label={t('Original Price')}
+                value={formatTaskOriginalCost(props.log.cost)}
+                mono
+              />
+              <DetailRow
+                label={t('Discount')}
+                value={formatTaskDiscount(props.log.cost)}
+                mono
+              />
+              <DetailRow
+                label={t('Consumed')}
+                value={formatTaskConsumedCost(props.log.cost)}
+                mono
+              />
+            </>
+          ) : null}
           {props.log.fail_reason ? (
             <DetailRow label={t('Fail Reason')} value={props.log.fail_reason} />
           ) : null}
@@ -197,6 +221,13 @@ export function TaskDetailsDialog(props: TaskDetailsDialogProps) {
               <DetailRow
                 label={t('Request Path')}
                 value={props.log.admin_info.request_path}
+                mono
+              />
+            ) : null}
+            {props.log.admin_info?.user_agent ? (
+              <DetailRow
+                label={t('User Agent')}
+                value={props.log.admin_info.user_agent}
                 mono
               />
             ) : null}

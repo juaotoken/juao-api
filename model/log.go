@@ -349,6 +349,18 @@ func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string,
 	}
 }
 
+// truncateUserAgent bounds the User-Agent copied into a consume log so an
+// abusive header cannot bloat the log row. The window matches the one used for
+// login sessions and audit logs.
+func truncateUserAgent(value string) string {
+	const maxRunes = 512
+	runes := []rune(value)
+	if len(runes) <= maxRunes {
+		return value
+	}
+	return string(runes[:maxRunes])
+}
+
 type RecordConsumeLogParams struct {
 	ChannelId        int       `json:"channel_id"`
 	PromptTokens     int       `json:"prompt_tokens"`
@@ -373,6 +385,13 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
 	createdAt := common.GetTimestamp()
+	// The client User-Agent is admin-only diagnostic metadata: it goes under
+	// admin_info, which self/token log APIs strip for non-admin viewers.
+	if c != nil && c.Request != nil {
+		if userAgent := c.Request.UserAgent(); userAgent != "" {
+			params.Other.SetAdmin("user_agent", truncateUserAgent(userAgent))
+		}
+	}
 	otherStr := params.Other.JSONString()
 	needRecordIp := shouldRecordClientIp(userId)
 	log := &Log{

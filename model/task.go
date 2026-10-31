@@ -136,12 +136,20 @@ type TaskPrivateData struct {
 	// and every retrieval surface treats the task as not found. The zero
 	// value keeps historical rows retained and retrievable.
 	ResultDiscarded bool `json:"result_discarded,omitempty"`
+	// CostSummary is the undiscounted price / group ratio / charged quota the
+	// task log shows. Tasks created before this field existed leave it nil and
+	// the UI renders "-".
+	CostSummary *TaskCostSummary `json:"cost_summary,omitempty"`
 }
 
 type TaskExecutionSnapshot struct {
-	RequestID   string              `json:"request_id,omitempty"`
-	RequestPath string              `json:"request_path,omitempty"`
-	TaskPlugin  *TaskPluginSnapshot `json:"task_plugin,omitempty"`
+	RequestID   string `json:"request_id,omitempty"`
+	RequestPath string `json:"request_path,omitempty"`
+	// UserAgent is the submitting client's User-Agent, kept so the submit and
+	// settlement logs written after the HTTP request ended still carry it.
+	// Admin-only: it is copied to the log's admin_info, never to public fields.
+	UserAgent  string              `json:"user_agent,omitempty"`
+	TaskPlugin *TaskPluginSnapshot `json:"task_plugin,omitempty"`
 }
 
 // TaskPluginSnapshot contains credential-free identity only. Plugin source,
@@ -214,7 +222,7 @@ func (p TaskPrivateData) Value() (driver.Value, error) {
 		p.Execution == nil && p.BillingSource == "" && p.SubscriptionId == 0 &&
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&
 		!p.ResponsesBackground && len(p.PluginState) == 0 && p.PollFailures == 0 &&
-		!p.ResultDiscarded {
+		!p.ResultDiscarded && p.CostSummary == nil {
 		return nil, nil
 	}
 	// 同 Properties.Value:string 避免 PG simple protocol 的 bytea 编码。
@@ -568,6 +576,13 @@ func (Task *Task) Update() error {
 
 func (t *Task) UpdateQuota() error {
 	return DB.Model(t).Update("quota", t.Quota).Error
+}
+
+// UpdatePrivateData persists only the private_data column. Billing writes back
+// private state (cost summary) without touching status, so it must not go
+// through Save or the CAS-guarded UpdateWithStatus.
+func (t *Task) UpdatePrivateData() error {
+	return DB.Model(t).Update("private_data", t.PrivateData).Error
 }
 
 // UpdateWithStatus performs a conditional UPDATE guarded by fromStatus (CAS).

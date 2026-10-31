@@ -6810,5 +6810,8 @@
     "Resolution": "Resolution",
     "Aspect Ratio": "Aspect Ratio",
     "Generation Time": "Generation Time"
+,
+    "Original Price": "Original Price",
+    "Consumed": "Consumed"
   }
 }

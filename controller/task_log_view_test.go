@@ -135,3 +135,51 @@ func TestTaskLogDTOKeepsFailureReasonAndDoesNotMarkPluginTaskLegacy(t *testing.T
 	assert.Empty(t, pluginView.ResultURL)
 	assert.Empty(t, pluginView.FailReason)
 }
+
+func TestTaskLogDTOShowsCostToEveryRole(t *testing.T) {
+	task := &model.Task{
+		TaskID: "task_with_cost",
+		PrivateData: model.TaskPrivateData{
+			CostSummary: &model.TaskCostSummary{OriginalQuota: 1000, Discount: 0.9, ConsumedQuota: 900},
+		},
+	}
+
+	for _, role := range []int{common.RoleCommonUser, common.RoleAdminUser, common.RoleRootUser} {
+		view := tasksToDto([]*model.Task{task}, false, role)[0]
+		require.NotNil(t, view.Cost, "role %d", role)
+		assert.Equal(t, 1000.0, view.Cost.OriginalQuota)
+		assert.Equal(t, 0.9, view.Cost.Discount)
+		assert.Equal(t, 900, view.Cost.ConsumedQuota)
+	}
+}
+
+func TestTaskLogDTOOmitsCostForLegacyTasks(t *testing.T) {
+	view := tasksToDto([]*model.Task{{TaskID: "task_legacy"}}, false, common.RoleAdminUser)[0]
+
+	assert.Nil(t, view.Cost)
+	encoded, err := common.Marshal(view)
+	require.NoError(t, err)
+	assert.NotContains(t, string(encoded), `"cost"`)
+}
+
+func TestTaskLogDTOExposesUserAgentOnlyToAdmins(t *testing.T) {
+	task := &model.Task{
+		TaskID: "task_user_agent",
+		PrivateData: model.TaskPrivateData{
+			Execution: &model.TaskExecutionSnapshot{
+				RequestPath: "/v1/video/generations",
+				UserAgent:   "seedance-cli/2.0",
+			},
+		},
+	}
+
+	userView := tasksToDto([]*model.Task{task}, false, common.RoleCommonUser)[0]
+	assert.Nil(t, userView.AdminInfo)
+	userJSON, err := common.Marshal(userView)
+	require.NoError(t, err)
+	assert.NotContains(t, string(userJSON), "seedance-cli/2.0")
+
+	adminView := tasksToDto([]*model.Task{task}, false, common.RoleAdminUser)[0]
+	require.NotNil(t, adminView.AdminInfo)
+	assert.Equal(t, "seedance-cli/2.0", adminView.AdminInfo.UserAgent)
+}

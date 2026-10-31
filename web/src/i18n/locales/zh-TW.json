@@ -6810,5 +6810,8 @@
     "Resolution": "解析度",
     "Aspect Ratio": "畫面比例",
     "Generation Time": "生成耗時"
+,
+    "Original Price": "原價",
+    "Consumed": "消耗"
   }
 }

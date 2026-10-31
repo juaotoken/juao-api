@@ -642,7 +642,7 @@ func mapTaskStatusToSimple(status model.TaskStatus) string {
 }
 
 func TaskModel2Dto(task *model.Task) *dto.TaskDto {
-	return &dto.TaskDto{
+	result := &dto.TaskDto{
 		ID:         task.ID,
 		CreatedAt:  task.CreatedAt,
 		UpdatedAt:  task.UpdatedAt,
@@ -664,4 +664,12 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Username:   task.Username,
 		Data:       task.Data,
 	}
+	if cost := task.PrivateData.CostSummary; cost != nil {
+		result.Cost = &dto.TaskCost{
+			OriginalQuota: cost.OriginalQuota,
+			Discount:      cost.Discount,
+			ConsumedQuota: cost.ConsumedQuota,
+		}
+	}
+	return result
 }

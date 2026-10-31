@@ -138,6 +138,8 @@ export interface LogOtherData {
     server_ip?: string
     version?: string
     node_name?: string
+    // Client User-Agent captured on consume and error logs (admin only).
+    user_agent?: string
     // Operator identity for audit logs (type=3, admin only)
     admin_username?: string
     admin_id?: number | string
@@ -371,9 +373,13 @@ export interface TaskLog {
   result_discarded?: boolean
   fail_reason?: string
   status: string // NOT_START, SUBMITTED, IN_PROGRESS, SUCCESS, FAILURE, QUEUED, UNKNOWN
+  // Undiscounted price, frozen group ratio and charged quota. Absent for tasks
+  // created before the breakdown was recorded.
+  cost?: TaskCost
   admin_info?: {
     request_id?: string
     request_path?: string
+    user_agent?: string
     task_plugin?: TaskPluginInfo
   }
   root_info?: {
@@ -383,6 +389,12 @@ export interface TaskLog {
   }
   created_at?: number
   updated_at?: number
+}
+
+export interface TaskCost {
+  original_quota: number
+  discount: number
+  consumed_quota: number
 }
 
 export interface TaskPluginInfo {

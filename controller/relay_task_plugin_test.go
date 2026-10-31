@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -675,4 +676,62 @@ func TestExecuteTaskSubmissionRefundsWhenFinalReserveFails(t *testing.T) {
 	assert.Equal(t, []string{"reserve", "refund"}, events)
 	assert.Equal(t, 1, billing.refunds)
 	assert.False(t, c.Writer.Written())
+}
+
+func TestSubmitTaskCostSummaryUsesFrozenDiscount(t *testing.T) {
+	relayInfo := taskSubmissionRelayInfo(nil)
+	relayInfo.PriceData = types.PriceData{GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.9}}
+
+	cost := submitTaskCostSummary(relayInfo, 900)
+
+	require.NotNil(t, cost)
+	assert.Equal(t, 0.9, cost.Discount)
+	assert.Equal(t, 900, cost.ConsumedQuota)
+	assert.InDelta(t, 1000.0, cost.OriginalQuota, 1e-9)
+}
+
+func TestSubmitTaskCostSummaryUsesTieredPreGroupEstimate(t *testing.T) {
+	relayInfo := taskSubmissionRelayInfo(nil)
+	relayInfo.PriceData = types.PriceData{GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.9}}
+	relayInfo.TieredBillingSnapshot = &billingexpr.BillingSnapshot{
+		GroupRatio:                0.9,
+		EstimatedQuotaBeforeGroup: 18711000,
+		EstimatedQuotaAfterGroup:  16839900,
+	}
+
+	cost := submitTaskCostSummary(relayInfo, 16839900)
+
+	require.NotNil(t, cost)
+	assert.Equal(t, 18711000.0, cost.OriginalQuota)
+	assert.Equal(t, 0.9, cost.Discount)
+	assert.Equal(t, 16839900, cost.ConsumedQuota)
+}
+
+func TestExecuteTaskSubmissionPersistsCostSummary(t *testing.T) {
+	events := make([]string, 0, 3)
+	database := setupTaskSubmissionDatabase(t, true, &events)
+	previousLogConsumeEnabled := common.LogConsumeEnabled
+	common.LogConsumeEnabled = false
+	t.Cleanup(func() { common.LogConsumeEnabled = previousLogConsumeEnabled })
+
+	c := taskSubmissionTestContext()
+	info := taskSubmissionRelayInfo(&taskSubmissionTestBilling{events: &events})
+	info.PriceData = types.PriceData{GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.9}}
+
+	outcome, taskErr := executeTaskSubmissionWith(c, info, func(*gin.Context, *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *dto.TaskError) {
+		return &relay.TaskSubmitResult{
+			UpstreamTaskID: "upstream-private",
+			Platform:       constant.TaskPlatform("plugin"),
+			Quota:          900,
+		}, nil
+	})
+
+	require.Nil(t, taskErr)
+	require.NotNil(t, outcome)
+	var stored model.Task
+	require.NoError(t, database.Where("task_id = ?", "task_public").First(&stored).Error)
+	require.NotNil(t, stored.PrivateData.CostSummary)
+	assert.Equal(t, 0.9, stored.PrivateData.CostSummary.Discount)
+	assert.Equal(t, 900, stored.PrivateData.CostSummary.ConsumedQuota)
+	assert.InDelta(t, 1000.0, stored.PrivateData.CostSummary.OriginalQuota, 1e-9)
 }

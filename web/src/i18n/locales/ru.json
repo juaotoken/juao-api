@@ -6810,5 +6810,8 @@
     "Resolution": "Разрешение",
     "Aspect Ratio": "Соотношение сторон",
     "Generation Time": "Время генерации"
+,
+    "Original Price": "Исходная цена",
+    "Consumed": "Израсходовано"
   }
 }

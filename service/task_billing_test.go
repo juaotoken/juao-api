@@ -1986,3 +1986,172 @@ func TestLogTaskConsumptionEmitsAdaptorLogUsage(t *testing.T) {
 	assert.Equal(t, "720p", other["video_resolution"])
 	assert.Equal(t, "16:9", other["video_ratio"])
 }
+
+// ===========================================================================
+// Task cost summary (原价 / 折扣 / 消耗)
+// ===========================================================================
+
+func getTaskCost(t *testing.T, id int64) *model.TaskCostSummary {
+	t.Helper()
+	var task model.Task
+	require.NoError(t, model.DB.Select("private_data").Where("id = ?", id).First(&task).Error)
+	return task.PrivateData.CostSummary
+}
+
+func TestRecalculate_RecordsCostSummaryFromFrozenDiscount(t *testing.T) {
+	truncate(t)
+	ctx := context.Background()
+
+	const userID, channelID = 20, 20
+	const preConsumed, actualQuota = 900, 1080 // discount 0.9: 1200 undiscounted
+
+	seedUser(t, userID, 10000)
+	seedChannel(t, channelID)
+	seedChargedAccounting(t, userID, channelID, 0, preConsumed, 1)
+
+	task := makeTask(userID, channelID, preConsumed, 0, BillingSourceWallet, 0)
+	task.PrivateData.BillingContext.GroupRatio = 0.9
+	require.NoError(t, model.DB.Create(task).Error)
+
+	RecalculateTaskQuota(ctx, task, actualQuota, "adaptor adjustment")
+
+	// The early return would have skipped persistence; the log must still show
+	// the settled numbers because the submit-time summary is already stale.
+	cost := getTaskCost(t, task.ID)
+	require.NotNil(t, cost)
+	assert.Equal(t, actualQuota, cost.ConsumedQuota)
+	assert.Equal(t, 0.9, cost.Discount)
+	assert.InDelta(t, float64(actualQuota)/0.9, cost.OriginalQuota, 1e-6)
+}
+
+func TestRecalculate_ZeroDeltaStillRefreshesCostSummary(t *testing.T) {
+	truncate(t)
+	ctx := context.Background()
+
+	const userID, channelID = 21, 21
+	const quota = 1000
+
+	seedUser(t, userID, 10000)
+	seedChannel(t, channelID)
+	seedChargedAccounting(t, userID, channelID, 0, quota, 1)
+
+	task := makeTask(userID, channelID, quota, 0, BillingSourceWallet, 0)
+	// A stale submit-time summary: the request was pre-charged at the estimate,
+	// so the settlement values must replace it even when the delta is zero.
+	task.PrivateData.CostSummary = &model.TaskCostSummary{OriginalQuota: 1, Discount: 1, ConsumedQuota: 1}
+	require.NoError(t, model.DB.Create(task).Error)
+
+	RecalculateTaskQuota(ctx, task, quota, "exact match")
+
+	cost := getTaskCost(t, task.ID)
+	require.NotNil(t, cost)
+	assert.Equal(t, quota, cost.ConsumedQuota)
+	assert.InDelta(t, float64(quota), cost.OriginalQuota, 1e-6)
+}
+
+func TestRefundTaskQuota_ZeroesConsumedAndKeepsOriginal(t *testing.T) {
+	truncate(t)
+	ctx := context.Background()
+
+	const userID, channelID = 22, 22
+	const preConsumed = 1800
+
+	seedUser(t, userID, 10000)
+	seedChannel(t, channelID)
+	seedChargedAccounting(t, userID, channelID, 0, preConsumed, 1)
+
+	task := makeTask(userID, channelID, preConsumed, 0, BillingSourceWallet, 0)
+	task.PrivateData.BillingContext.GroupRatio = 0.9
+	original := 2000.0
+	task.PrivateData.CostSummary = model.NewTaskCostSummary(preConsumed, 0.9, &original)
+	require.NoError(t, model.DB.Create(task).Error)
+
+	assert.True(t, RefundTaskQuota(ctx, task, "upstream failed"))
+
+	cost := getTaskCost(t, task.ID)
+	require.NotNil(t, cost)
+	assert.Zero(t, cost.ConsumedQuota)
+	assert.Equal(t, 2000.0, cost.OriginalQuota)
+	assert.Equal(t, 0.9, cost.Discount)
+}
+
+// ===========================================================================
+// User-Agent on task logs (admin-only)
+// ===========================================================================
+
+func TestTaskExecutionSnapshotCapturesUserAgent(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/video/generations", nil)
+	ctx.Request.Header.Set("User-Agent", "seedance-cli/2.0")
+
+	snapshot := TaskExecutionSnapshotFromContext(ctx)
+
+	require.NotNil(t, snapshot)
+	assert.Equal(t, "seedance-cli/2.0", snapshot.UserAgent)
+	assert.Equal(t, "/v1/video/generations", snapshot.RequestPath)
+}
+
+func TestTaskBillingOtherPublishesUserAgentToAdminOnly(t *testing.T) {
+	task := makeTask(1, 1, 100, 0, BillingSourceWallet, 0)
+	task.PrivateData.Execution = &model.TaskExecutionSnapshot{UserAgent: "seedance-cli/2.0"}
+
+	other := taskBillingOther(task).Snapshot()
+
+	adminInfo, ok := other["admin_info"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "seedance-cli/2.0", adminInfo["user_agent"])
+	assert.NotContains(t, other, "user_agent")
+}
+
+func TestLogTaskConsumptionPublishesUserAgentToAdminOnly(t *testing.T) {
+	truncate(t)
+	const userID, channelID = 30, 30
+	seedUser(t, userID, 10000)
+	seedChannel(t, channelID)
+
+	task := makeTask(userID, channelID, 100, 0, BillingSourceWallet, 0)
+	task.PrivateData.Execution = &model.TaskExecutionSnapshot{
+		RequestPath: "/v1/video/generations",
+		UserAgent:   "seedance-cli/2.0",
+	}
+	info := &relaycommon.RelayInfo{
+		UserId:        userID,
+		ChannelMeta:   &relaycommon.ChannelMeta{ChannelId: channelID},
+		TaskRelayInfo: &relaycommon.TaskRelayInfo{Action: "text_to_video"},
+		PriceData:     types.PriceData{Quota: 100, GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 1}},
+	}
+
+	log := callLogTaskConsumption(t, info, task)
+
+	var other map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+	adminInfo, ok := other["admin_info"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "seedance-cli/2.0", adminInfo["user_agent"])
+	assert.NotContains(t, other, "user_agent")
+}
+
+func TestRefundTaskQuota_DerivesOriginalFromDiscountWhenSummaryMissing(t *testing.T) {
+	truncate(t)
+	ctx := context.Background()
+
+	const userID, channelID = 23, 23
+	const preConsumed = 1800 // discounted charge; undiscounted price is 2000
+
+	seedUser(t, userID, 10000)
+	seedChannel(t, channelID)
+	seedChargedAccounting(t, userID, channelID, 0, preConsumed, 1)
+
+	task := makeTask(userID, channelID, preConsumed, 0, BillingSourceWallet, 0)
+	task.PrivateData.BillingContext.GroupRatio = 0.9
+	require.NoError(t, model.DB.Create(task).Error)
+
+	assert.True(t, RefundTaskQuota(ctx, task, "upstream failed"))
+
+	cost := getTaskCost(t, task.ID)
+	require.NotNil(t, cost)
+	assert.Zero(t, cost.ConsumedQuota)
+	assert.Equal(t, 0.9, cost.Discount)
+	assert.InDelta(t, 2000.0, cost.OriginalQuota, 1e-6)
+}

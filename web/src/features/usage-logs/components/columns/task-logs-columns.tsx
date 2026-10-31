@@ -30,6 +30,11 @@ import { formatTimestampToDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { taskActionMapper, taskStatusMapper } from '../../lib/mappers'
+import {
+  formatTaskConsumedCost,
+  formatTaskDiscount,
+  formatTaskOriginalCost,
+} from '../../lib/task-cost'
 import type { TaskLog } from '../../types'
 import { TaskDetailsDialog } from '../dialogs/task-details-dialog'
 import { PluginAuthorLink } from '../plugin-author-link'
@@ -258,6 +263,36 @@ export function useTaskLogsColumns(
         ),
         size: 120,
         maxSize: 140,
+      },
+      {
+        id: 'original_cost',
+        header: t('Original Price'),
+        accessorFn: (row) => row.cost?.original_quota ?? null,
+        cell: ({ row }) => (
+          <span className='text-muted-foreground font-mono text-xs tabular-nums'>
+            {formatTaskOriginalCost(row.original.cost)}
+          </span>
+        ),
+      },
+      {
+        id: 'discount',
+        header: t('Discount'),
+        accessorFn: (row) => row.cost?.discount ?? null,
+        cell: ({ row }) => (
+          <span className='text-muted-foreground font-mono text-xs tabular-nums'>
+            {formatTaskDiscount(row.original.cost)}
+          </span>
+        ),
+      },
+      {
+        id: 'consumed_cost',
+        header: t('Consumed'),
+        accessorFn: (row) => row.cost?.consumed_quota ?? null,
+        cell: ({ row }) => (
+          <span className='font-mono text-xs font-medium tabular-nums'>
+            {formatTaskConsumedCost(row.original.cost)}
+          </span>
+        ),
       },
       {
         accessorKey: 'fail_reason',

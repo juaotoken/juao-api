@@ -111,3 +111,30 @@ func TestRecordLogDoesNotAttachClientIpToTopupAndSystemLogs(t *testing.T) {
 		assert.Empty(t, entry.Ip, "type=%d 的日志不该带客户端 IP", entry.Type)
 	}
 }
+
+// 消费日志记录客户端 User-Agent，且只放在 admin_info 下（普通用户查询时被剥离）。
+func TestRecordConsumeLogStoresUserAgentAdminOnly(t *testing.T) {
+	truncateTables(t)
+	user := newClientIpTestUser(t, "ua-consume", dto.UserSetting{})
+
+	c := newClientIpTestContext(t, "203.0.113.11:54321")
+	c.Request.Header.Set("User-Agent", "seedance-cli/2.0 (darwin arm64)")
+	RecordConsumeLog(c, user.Id, RecordConsumeLogParams{
+		ModelName: "doubao-seedance-2-5",
+		Content:   "consume",
+		Other:     NewLogOther(),
+	})
+
+	var entry Log
+	require.NoError(t, DB.Where("user_id = ? AND type = ?", user.Id, LogTypeConsume).First(&entry).Error)
+
+	var stored map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(entry.Other, &stored))
+	assert.NotContains(t, stored, "user_agent")
+	adminInfo, ok := stored["admin_info"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "seedance-cli/2.0 (darwin arm64)", adminInfo["user_agent"])
+
+	// 普通用户视角的投影必须整段去掉 admin_info。
+	assert.NotContains(t, formatLogOtherJSON(entry.Other, logOtherVisibilityUser), "seedance-cli")
+}

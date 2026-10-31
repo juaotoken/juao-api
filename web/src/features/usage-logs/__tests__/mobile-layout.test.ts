@@ -22,7 +22,7 @@ import { describe, test } from 'vitest'
 import { TASK_MOBILE_SUMMARY_FIELDS } from '../lib/task-mobile-layout'
 
 describe('task log mobile layout', () => {
-  test('keeps plugin, channel, duration, progress, and artifacts visible in the summary', () => {
+  test('keeps plugin, channel, duration, progress, artifacts, and cost visible in the summary', () => {
     assert.deepEqual(
       TASK_MOBILE_SUMMARY_FIELDS.map((field) => field.id),
       [
@@ -33,6 +33,9 @@ describe('task log mobile layout', () => {
         'duration',
         'progress',
         'artifacts',
+        'original_cost',
+        'discount',
+        'consumed_cost',
       ]
     )
   })

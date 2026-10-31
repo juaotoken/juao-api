@@ -232,6 +232,12 @@ func appendTaskLogInfo(task *model.Task, other *model.LogOther) {
 	}
 	if task.PrivateData.Execution != nil {
 		AppendTaskPluginAuditInfo(other, task.PrivateData.Execution.TaskPlugin)
+		// The submitting client's User-Agent rides on the task snapshot because
+		// settlement runs in the polling goroutine, long after the HTTP request
+		// that carried the header is gone.
+		if userAgent := task.PrivateData.Execution.UserAgent; userAgent != "" {
+			other.SetAdmin("user_agent", userAgent)
+		}
 	}
 	if task.PrivateData.UpstreamTaskID == "" && task.PrivateData.NodeName == "" {
 		return
@@ -307,7 +313,45 @@ func RefundTaskQuota(ctx context.Context, task *model.Task, reason string) bool 
 	if err := task.UpdateQuota(); err != nil {
 		logger.LogError(ctx, fmt.Sprintf("退款成功但清除 task quota 失败 task %s: %s", task.TaskID, err.Error()))
 	}
+	// The charge is gone, but the log keeps showing what the task would have
+	// cost: consumed drops to zero, the original price survives. Tasks billed
+	// before the summary existed get one whose original is the pre-charge
+	// divided by the frozen discount, matching what settlement records.
+	if task.PrivateData.CostSummary == nil {
+		task.PrivateData.CostSummary = model.NewTaskCostSummary(quota, taskDiscount(task), nil)
+	}
+	task.PrivateData.CostSummary = task.PrivateData.CostSummary.WithConsumed(0)
+	if err := task.UpdatePrivateData(); err != nil {
+		logger.LogError(ctx, fmt.Sprintf("退款后回写成本快照失败 task %s: %s", task.TaskID, err.Error()))
+	}
 	return true
+}
+
+// taskDiscount returns the group ratio frozen into the task's billing context.
+// It is the "折扣" shown on the task log; 1 means no discount.
+func taskDiscount(task *model.Task) float64 {
+	if task != nil && task.PrivateData.BillingContext != nil && task.PrivateData.BillingContext.GroupRatio > 0 {
+		return task.PrivateData.BillingContext.GroupRatio
+	}
+	return 1
+}
+
+// recordTaskCost stores the undiscounted price, the frozen discount, and the
+// charged quota on the task so the task log can show all three. originalQuota
+// is nil when the caller only knows the charge; the summary then derives the
+// price from the discount. Persistence failures are logged, never fatal: the
+// charge has already been applied and the log must still be written.
+func recordTaskCost(ctx context.Context, task *model.Task, consumedQuota int, originalQuota *float64) {
+	if task == nil {
+		return
+	}
+	task.PrivateData.CostSummary = model.NewTaskCostSummary(consumedQuota, taskDiscount(task), originalQuota)
+	if task.ID == 0 {
+		return
+	}
+	if err := task.UpdatePrivateData(); err != nil {
+		logger.LogError(ctx, fmt.Sprintf("成本快照回写失败 task %s: %s", task.TaskID, err.Error()))
+	}
 }
 
 // RecalculateTaskQuota 通用的异步差额结算。
@@ -331,6 +375,9 @@ func RecalculateTaskQuotaWithLog(ctx context.Context, task *model.Task, actualQu
 	if quotaDelta == 0 {
 		logger.LogInfo(ctx, fmt.Sprintf("任务 %s 预扣费准确（%s，%s）",
 			task.TaskID, logger.LogQuota(actualQuota), reason))
+		// The submit-time summary is an estimate; the settled values replace it
+		// even when the pre-charge happened to match.
+		recordTaskCost(ctx, task, actualQuota, nil)
 		return
 	}
 
@@ -355,6 +402,7 @@ func RecalculateTaskQuotaWithLog(ctx context.Context, task *model.Task, actualQu
 	if err := task.UpdateQuota(); err != nil {
 		logger.LogError(ctx, fmt.Sprintf("差额结算回写 quota 失败 task %s: %s", task.TaskID, err.Error()))
 	}
+	recordTaskCost(ctx, task, actualQuota, nil)
 
 	// 提交阶段已经累计过一次请求；结算阶段只调整最终用量。
 	model.UpdateUserUsedQuota(task.UserId, quotaDelta)

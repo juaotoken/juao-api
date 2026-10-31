@@ -470,6 +470,29 @@ func executeTaskSubmission(c *gin.Context, relayInfo *relaycommon.RelayInfo) (*t
 
 type taskSubmitAttempt func(*gin.Context, *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *taskdto.TaskError)
 
+// submitTaskCostSummary freezes the three numbers the task log shows at submit
+// time: the undiscounted price of the reservation, the group ratio applied to
+// it, and the reserved quota itself. Settlement later replaces the charged
+// amount and the fail path zeroes it, keeping the original price.
+func submitTaskCostSummary(relayInfo *relaycommon.RelayInfo, quota int) *model.TaskCostSummary {
+	if relayInfo == nil {
+		return nil
+	}
+	discount := relayInfo.PriceData.GroupRatioInfo.GroupRatio
+	if snap := relayInfo.TieredBillingSnapshot; snap != nil {
+		discount = snap.GroupRatio
+		// Expression billing knows the pre-discount price exactly, but only
+		// while the reserved quota is still that estimate. An immediate
+		// settlement already replaced the quota, so the snapshot estimate would
+		// then disagree with what was charged.
+		if snap.EstimatedQuotaAfterGroup == quota {
+			original := snap.EstimatedQuotaBeforeGroup
+			return model.NewTaskCostSummary(quota, discount, &original)
+		}
+	}
+	return model.NewTaskCostSummary(quota, discount, nil)
+}
+
 func executeTaskSubmissionWith(
 	c *gin.Context,
 	relayInfo *relaycommon.RelayInfo,
@@ -635,6 +658,7 @@ func executeTaskSubmissionWith(
 	}
 	task.Quota = result.Quota
 	task.Data = result.TaskData
+	task.PrivateData.CostSummary = submitTaskCostSummary(relayInfo, result.Quota)
 	if len(result.PluginState) > 0 {
 		task.PrivateData.PluginState = result.PluginState
 	}

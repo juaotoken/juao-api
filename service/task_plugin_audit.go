@@ -19,6 +19,11 @@ func TaskExecutionSnapshotFromContext(ctx *gin.Context) *model.TaskExecutionSnap
 	if ctx.Request != nil && ctx.Request.URL != nil {
 		snapshot.RequestPath = ctx.Request.URL.Path
 	}
+	if ctx.Request != nil {
+		// Truncated like the login-session and audit-log copies so an abusive
+		// header cannot bloat every task row it touches.
+		snapshot.UserAgent = truncateAuthMetadata(ctx.Request.UserAgent(), 512)
+	}
 
 	pinnedValue, exists := ctx.Get(pluginruntime.ContextKeyPinnedPlugin)
 	if exists {
@@ -43,7 +48,7 @@ func TaskExecutionSnapshotFromContext(ctx *gin.Context) *model.TaskExecutionSnap
 		}
 	}
 
-	if snapshot.RequestID == "" && snapshot.RequestPath == "" && snapshot.TaskPlugin == nil {
+	if snapshot.RequestID == "" && snapshot.RequestPath == "" && snapshot.UserAgent == "" && snapshot.TaskPlugin == nil {
 		return nil
 	}
 	return snapshot

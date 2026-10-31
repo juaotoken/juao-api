@@ -720,6 +720,14 @@ export function DetailsDialog(props: DetailsDialogProps) {
             <DetailRow label={t('Retry Chain')} value={channelChain} mono />
           )}
 
+          {props.isAdmin && adminInfo?.user_agent && (
+            <DetailRow
+              label={t('User Agent')}
+              value={adminInfo.user_agent}
+              mono
+            />
+          )}
+
           {props.log.token_name && (
             <DetailRow label={t('Token')} value={props.log.token_name} mono />
           )}

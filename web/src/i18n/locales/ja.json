@@ -6810,5 +6810,8 @@
     "Resolution": "解像度",
     "Aspect Ratio": "アスペクト比",
     "Generation Time": "生成時間"
+,
+    "Original Price": "元の価格",
+    "Consumed": "消費"
   }
 }
