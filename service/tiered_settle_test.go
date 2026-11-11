@@ -1089,3 +1089,44 @@ func TestSamePriceCacheReadsRemainInInput(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildTieredTokenParams_OpenAIKimiCacheTTLSplit(t *testing.T) {
+	expr := `tier("base", p * 13 + c * 68 + cr * 1.3 + cc * 13 + cc1h * 26)`
+	usedVars := billingexpr.UsedVars(expr)
+
+	tests := []struct {
+		name     string
+		details  dto.InputTokenDetails
+		wantP    float64
+		wantCC   float64
+		wantCC1h float64
+	}{
+		{
+			name: "1h write billed as cc1h",
+			details: dto.InputTokenDetails{CacheWriteTokens: 6912,
+				CacheCreation: &dto.ClaudeCacheCreationUsage{Ephemeral1hInputTokens: 6912}},
+			wantP: 186, wantCC1h: 6912,
+		},
+		{
+			name: "5m write billed as cc",
+			details: dto.InputTokenDetails{CacheWriteTokens: 6912,
+				CacheCreation: &dto.ClaudeCacheCreationUsage{Ephemeral5mInputTokens: 6912}},
+			wantP: 186, wantCC: 6912,
+		},
+		{
+			name:    "no split keeps legacy 5m behavior",
+			details: dto.InputTokenDetails{CacheWriteTokens: 6912},
+			wantP:   186, wantCC: 6912,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			usage := &dto.Usage{PromptTokens: 7098, CompletionTokens: 8, PromptTokensDetails: tc.details}
+			params := BuildTieredTokenParams(usage, false, usedVars)
+			assert.Equal(t, tc.wantP, params.P)
+			assert.Equal(t, tc.wantCC, params.CC)
+			assert.Equal(t, tc.wantCC1h, params.CC1h)
+			assert.Equal(t, float64(7098), params.Len)
+		})
+	}
+}

@@ -5,13 +5,37 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 
 	"github.com/gin-gonic/gin"
 )
+
+// Moonshot/Kimi private response headers reporting cache writes per TTL bucket.
+const (
+	MshCacheWrite5mHeader = "Msh-Usage-Cache-Write-Tokens-5m"
+	MshCacheWrite1hHeader = "Msh-Usage-Cache-Write-Tokens-1h"
+)
+
+// SetMoonshotCacheWriteHeaders writes both Msh-Usage-Cache-Write-Tokens-* headers
+// from the final usage, so clients always see them (explicit "0" when the
+// upstream reported no writes), matching what Kimi upstreams such as Tencent
+// MaaS return. Must be called before the response header is flushed.
+func SetMoonshotCacheWriteHeaders(c *gin.Context, usage *dto.Usage) {
+	if c == nil || c.Writer == nil || usage == nil {
+		return
+	}
+	tokens5m, tokens1h := usage.PromptTokensDetails.CacheCreationSplit()
+	if usage.ClaudeCacheCreation5mTokens > 0 || usage.ClaudeCacheCreation1hTokens > 0 {
+		tokens5m, tokens1h = usage.ClaudeCacheCreation5mTokens, usage.ClaudeCacheCreation1hTokens
+	}
+	c.Writer.Header().Set(MshCacheWrite5mHeader, strconv.Itoa(max(tokens5m, 0)))
+	c.Writer.Header().Set(MshCacheWrite1hHeader, strconv.Itoa(max(tokens1h, 0)))
+}
 
 func CloseResponseBodyGracefully(httpResponse *http.Response) {
 	if httpResponse == nil || httpResponse.Body == nil {
@@ -55,6 +79,10 @@ func IOCopyBytesGracefully(c *gin.Context, src *http.Response, data []byte) {
 	if src != nil {
 		for k, v := range src.Header {
 			if !ShouldCopyUpstreamHeader(c, k, v) {
+				continue
+			}
+			// Platform-computed Msh values come from the final usage and win.
+			if strings.HasPrefix(k, "Msh-Usage-Cache-Write-Tokens-") && c.Writer.Header().Get(k) != "" {
 				continue
 			}
 			c.Writer.Header().Set(k, v[0])

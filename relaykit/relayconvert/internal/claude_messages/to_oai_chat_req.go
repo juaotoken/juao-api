@@ -2,6 +2,7 @@ package claudemessages
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -115,6 +116,7 @@ func ClaudeMessagesRequestToOpenAIChat(ctx context.Context, claudeRequest dto.Cl
 	openAIRequest.Tools = openAITools
 
 	openAIMessages := make([]dto.Message, 0)
+	cacheTTL := mergeClaudeCacheTTL("", claudeRequest.CacheControl)
 	if claudeRequest.System != nil {
 		if claudeRequest.IsStringSystem() && claudeRequest.GetStringSystem() != "" {
 			openAIMessage := dto.Message{
@@ -124,6 +126,9 @@ func ClaudeMessagesRequestToOpenAIChat(ctx context.Context, claudeRequest dto.Cl
 			openAIMessages = append(openAIMessages, openAIMessage)
 		} else {
 			systems := claudeRequest.ParseSystem()
+			for _, system := range systems {
+				cacheTTL = mergeClaudeCacheTTL(cacheTTL, system.CacheControl)
+			}
 			if len(systems) > 0 {
 				openAIMessage := dto.Message{
 					Role: "system",
@@ -175,6 +180,7 @@ func ClaudeMessagesRequestToOpenAIChat(ctx context.Context, claudeRequest dto.Cl
 			mediaMessages := make([]dto.MediaContent, 0, len(content))
 
 			for _, mediaMsg := range content {
+				cacheTTL = mergeClaudeCacheTTL(cacheTTL, mediaMsg.CacheControl)
 				if _, exists := toolNames[mediaMsg.Id]; !exists {
 					toolNames[mediaMsg.Id] = mediaMsg.Name
 				}
@@ -243,7 +249,38 @@ func ClaudeMessagesRequestToOpenAIChat(ctx context.Context, claudeRequest dto.Cl
 	}
 
 	openAIRequest.Messages = openAIMessages
+	// Kimi 的 OpenAI 协议不认 content 内的 cache_control，TTL 必须放在顶层 prompt_cache_options。
+	// 只对 Kimi 模型生成，避免向不认识该字段的上游发送未知参数。
+	upstreamModel := convmeta.UpstreamModelName(info)
+	if upstreamModel == "" {
+		upstreamModel = claudeRequest.Model
+	}
+	if cacheTTL != "" && dto.IsKimiCacheModel(upstreamModel) {
+		options, err := kitutil.Marshal(map[string]string{"mode": "implicit", "ttl": cacheTTL})
+		if err != nil {
+			return nil, err
+		}
+		openAIRequest.PromptCacheOptions = options
+	}
 	return &openAIRequest, nil
+}
+
+// mergeClaudeCacheTTL folds one Anthropic cache_control block into the longest
+// TTL seen so far. A block without ttl uses Anthropic's default of 5m.
+func mergeClaudeCacheTTL(current string, cacheControl json.RawMessage) string {
+	if len(cacheControl) == 0 || string(cacheControl) == "null" {
+		return current
+	}
+	var control struct {
+		TTL string `json:"ttl"`
+	}
+	if err := kitutil.Unmarshal(cacheControl, &control); err != nil {
+		return current
+	}
+	if current == "1h" || strings.EqualFold(strings.TrimSpace(control.TTL), "1h") {
+		return "1h"
+	}
+	return "5m"
 }
 
 // claudeToolResultToChat maps a structured tool_result content array onto Chat Completions,

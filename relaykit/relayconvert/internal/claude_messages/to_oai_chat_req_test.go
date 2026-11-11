@@ -2,6 +2,7 @@ package claudemessages
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -148,4 +149,44 @@ func TestClaudeMessagesRequestToOpenAIChatKeepsParallelToolResultsContiguous(t *
 	assert.Equal(t, dto.ContentTypeImageURL, parts[0].Type)
 	require.NotNil(t, parts[0].GetImageMedia())
 	assert.Equal(t, dataURL, parts[0].GetImageMedia().Url)
+}
+
+func TestClaudeMessagesRequestToOpenAIChatMapsCacheTTLForKimi(t *testing.T) {
+	cacheBlock := func(ttl string) json.RawMessage {
+		if ttl == "" {
+			return json.RawMessage(`{"type":"ephemeral"}`)
+		}
+		return json.RawMessage(`{"type":"ephemeral","ttl":"` + ttl + `"}`)
+	}
+	tests := []struct {
+		name     string
+		model    string
+		system   json.RawMessage
+		message  json.RawMessage
+		wantOpts string
+	}{
+		{name: "system 1h", model: "kimi-k3.1-pro", system: cacheBlock("1h"), wantOpts: `{"mode":"implicit","ttl":"1h"}`},
+		{name: "message 5m default", model: "kimi-k3", message: cacheBlock(""), wantOpts: `{"mode":"implicit","ttl":"5m"}`},
+		{name: "longest ttl wins", model: "k3.1-pro", system: cacheBlock("5m"), message: cacheBlock("1h"), wantOpts: `{"mode":"implicit","ttl":"1h"}`},
+		{name: "no cache_control", model: "kimi-k3.1-pro"},
+		{name: "non-kimi model untouched", model: "claude-opus-4", system: cacheBlock("1h")},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ClaudeMessagesRequestToOpenAIChat(context.Background(), dto.ClaudeRequest{
+				Model:     tc.model,
+				MaxTokens: lo.ToPtr(uint(8)),
+				System:    []dto.ClaudeMediaMessage{{Type: "text", Text: lo.ToPtr("prefix"), CacheControl: tc.system}},
+				Messages: []dto.ClaudeMessage{{Role: "user", Content: []dto.ClaudeMediaMessage{
+					{Type: "text", Text: lo.ToPtr("hi"), CacheControl: tc.message},
+				}}},
+			}, &convmeta.Values{})
+			require.NoError(t, err)
+			if tc.wantOpts == "" {
+				assert.Empty(t, got.PromptCacheOptions)
+				return
+			}
+			assert.JSONEq(t, tc.wantOpts, string(got.PromptCacheOptions))
+		})
+	}
 }

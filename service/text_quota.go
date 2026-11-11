@@ -260,6 +260,13 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 	summary.CacheCreationTokens = usage.PromptTokensDetails.CacheCreationTokensTotal()
 	summary.CacheCreationTokens5m = usage.ClaudeCacheCreation5mTokens
 	summary.CacheCreationTokens1h = usage.ClaudeCacheCreation1hTokens
+	// Moonshot/Kimi report the TTL split inside prompt_tokens_details.cache_creation
+	// on OpenAI-semantic usage. Only use it when the upstream actually reported a
+	// split, so other OpenAI channels keep their existing log fields.
+	if !summary.IsClaudeUsageSemantic && usage.PromptTokensDetails.CacheCreation != nil &&
+		usage.ClaudeCacheCreation5mTokens == 0 && usage.ClaudeCacheCreation1hTokens == 0 {
+		summary.CacheCreationTokens5m, summary.CacheCreationTokens1h = usage.PromptTokensDetails.CacheCreationSplit()
+	}
 	summary.ImageTokens = usage.PromptTokensDetails.ImageTokens
 	summary.AudioTokens = usage.PromptTokensDetails.AudioTokens
 	legacyClaudeDerived := isLegacyClaudeDerivedOpenAIUsage(relayInfo, usage)

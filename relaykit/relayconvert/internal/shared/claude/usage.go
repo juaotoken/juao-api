@@ -25,6 +25,12 @@ func UsageFromOpenAI(usage *dto.Usage) *dto.ClaudeUsage {
 		usage.ClaudeCacheCreation5mTokens,
 		usage.ClaudeCacheCreation1hTokens,
 	)
+	// Moonshot/Kimi report the TTL split on OpenAI usage under
+	// prompt_tokens_details.cache_creation; keep it when converting to Claude.
+	if usage.ClaudeCacheCreation5mTokens == 0 && usage.ClaudeCacheCreation1hTokens == 0 &&
+		usage.PromptTokensDetails.CacheCreation != nil {
+		cacheCreation5m, cacheCreation1h = usage.PromptTokensDetails.CacheCreationSplit()
+	}
 	cacheCreationTokens := usage.PromptTokensDetails.CacheCreationTokensTotal()
 	inputTokens := usage.PromptTokens
 	if usage.UsageSemantic != dto.BillingUsageSemanticAnthropic {

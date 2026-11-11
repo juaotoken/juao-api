@@ -27,8 +27,11 @@ func BuildTieredTokenParams(usage *dto.Usage, isClaudeUsageSemantic bool, usedVa
 	p := float64(usage.PromptTokens)
 	c := float64(usage.CompletionTokens)
 	cr := float64(usage.PromptTokensDetails.CachedTokens)
-	cc5m := float64(usage.PromptTokensDetails.CacheCreationTokensTotal())
-	cc1h := float64(0)
+	// OpenAI-semantic usage may carry Moonshot/Kimi's TTL split in
+	// prompt_tokens_details.cache_creation; without it every write counts as 5m.
+	split5m, split1h := usage.PromptTokensDetails.CacheCreationSplit()
+	cc5m := float64(split5m)
+	cc1h := float64(split1h)
 
 	if usage.UsageSemantic == "anthropic" {
 		cc1h = float64(usage.ClaudeCacheCreation1hTokens)

@@ -3,6 +3,7 @@ package dto
 import (
 	"testing"
 
+	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -231,4 +232,66 @@ func TestMergeUsageNonZeroKeepsPositiveValuesAndTakesMaxTotal(t *testing.T) {
 	assert.Equal(t, 10, merged.PromptTokens)
 	assert.Equal(t, 5, merged.CompletionTokens)
 	assert.Equal(t, 20, merged.TotalTokens)
+}
+
+func TestInputTokenDetailsCacheCreationSplit(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		details InputTokenDetails
+		want5m  int
+		want1h  int
+	}{
+		{name: "no split keeps all writes in 5m", details: InputTokenDetails{CacheWriteTokens: 5120}, want5m: 5120},
+		{name: "kimi 1h split", details: InputTokenDetails{CacheWriteTokens: 6912, CacheCreation: &ClaudeCacheCreationUsage{Ephemeral1hInputTokens: 6912}}, want1h: 6912},
+		{name: "kimi 5m split", details: InputTokenDetails{CacheWriteTokens: 7680, CacheCreation: &ClaudeCacheCreationUsage{Ephemeral5mInputTokens: 7680}}, want5m: 7680},
+		{name: "1h capped by reported total", details: InputTokenDetails{CacheWriteTokens: 100, CacheCreation: &ClaudeCacheCreationUsage{Ephemeral1hInputTokens: 500}}, want1h: 100},
+		{name: "split without total", details: InputTokenDetails{CacheCreation: &ClaudeCacheCreationUsage{Ephemeral5mInputTokens: 3, Ephemeral1hInputTokens: 4}}, want5m: 3, want1h: 4},
+		{name: "negative values clamp to zero", details: InputTokenDetails{CacheWriteTokens: 10, CacheCreation: &ClaudeCacheCreationUsage{Ephemeral1hInputTokens: -5}}, want5m: 10},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got5m, got1h := tc.details.CacheCreationSplit()
+			assert.Equal(t, tc.want5m, got5m)
+			assert.Equal(t, tc.want1h, got1h)
+		})
+	}
+}
+
+func TestOpenAIUsageKeepsKimiCacheCreationSplit(t *testing.T) {
+	t.Parallel()
+
+	// Tencent MaaS / KK response for kimi-k3.1-pro with prompt_cache_options ttl=1h.
+	raw := `{"prompt_tokens":7098,"completion_tokens":8,"total_tokens":7106,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":6912,"cache_creation_input_tokens":6912,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":6912}}}`
+	var usage Usage
+	require.NoError(t, kitutil.Unmarshal([]byte(raw), &usage))
+	require.NotNil(t, usage.PromptTokensDetails.CacheCreation)
+
+	merged := MergeUsageNonZero(&Usage{PromptTokens: 1}, &usage)
+	require.NotNil(t, merged.PromptTokensDetails.CacheCreation)
+	got5m, got1h := merged.PromptTokensDetails.CacheCreationSplit()
+	assert.Equal(t, 0, got5m)
+	assert.Equal(t, 6912, got1h)
+
+	cloned := merged.PromptTokensDetails.Clone()
+	cloned.CacheCreation.Ephemeral1hInputTokens = 1
+	assert.Equal(t, 6912, merged.PromptTokensDetails.CacheCreation.Ephemeral1hInputTokens)
+}
+
+func TestIsKimiCacheModel(t *testing.T) {
+	t.Parallel()
+
+	for model, want := range map[string]bool{
+		"kimi-k3.1-pro":           true,
+		"kimi-k3":                 true,
+		"kimi-k3.1-pro-highspeed": true,
+		"k3.1-pro":                true,
+		"moonshotai/kimi-k3":      true,
+		"claude-opus-4":           false,
+		"gpt-5":                   false,
+		"glm-5.3":                 false,
+	} {
+		assert.Equal(t, want, IsKimiCacheModel(model), model)
+	}
 }

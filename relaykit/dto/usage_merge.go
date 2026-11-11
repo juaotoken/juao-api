@@ -314,6 +314,10 @@ func mergeInputTokenDetails(current *InputTokenDetails, incoming InputTokenDetai
 	if incoming.CacheWriteTokens > 0 {
 		current.CacheWriteTokens = incoming.CacheWriteTokens
 	}
+	if incoming.CacheCreation != nil {
+		split := *incoming.CacheCreation
+		current.CacheCreation = &split
+	}
 	if incoming.TextTokens > 0 {
 		current.TextTokens = incoming.TextTokens
 	}

@@ -363,6 +363,9 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 		responseBody = geminiRespStr
 	}
 
+	if dto.IsKimiCacheModel(info.UpstreamModelName) || dto.IsKimiCacheModel(info.OriginModelName) {
+		service.SetMoonshotCacheWriteHeaders(c, &simpleResponse.Usage)
+	}
 	service.IOCopyBytesGracefully(c, resp, responseBody)
 
 	return &simpleResponse.Usage, nil

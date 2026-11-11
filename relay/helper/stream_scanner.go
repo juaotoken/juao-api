@@ -56,8 +56,9 @@ func copyCodexSSEHeaders(c *gin.Context, resp *http.Response) {
 	if c == nil || c.Writer == nil || resp == nil {
 		return
 	}
-	// codex
-	for _, name := range []string{"X-Reasoning-Included", "X-Codex-Turn-State"} {
+	// codex; Moonshot/Kimi cache-write headers (SSE headers flush before the
+	// usage frame, so streaming can only forward what the upstream sent)
+	for _, name := range []string{"X-Reasoning-Included", "X-Codex-Turn-State", service.MshCacheWrite5mHeader, service.MshCacheWrite1hHeader} {
 		values := resp.Header.Values(name)
 		if !service.ShouldCopyUpstreamHeader(c, name, values) {
 			continue

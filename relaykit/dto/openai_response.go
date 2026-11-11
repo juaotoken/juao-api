@@ -268,9 +268,12 @@ type InputTokenDetails struct {
 	// input_tokens_details.cache_write_tokens (Responses). It is billed at the
 	// cache-creation price.
 	CacheWriteTokens int `json:"cache_write_tokens,omitempty"`
-	TextTokens       int `json:"text_tokens"`
-	AudioTokens      int `json:"audio_tokens"`
-	ImageTokens      int `json:"image_tokens"`
+	// CacheCreation is the Moonshot/Kimi TTL split of cache writes, reported as
+	// prompt_tokens_details.cache_creation.{ephemeral_5m,ephemeral_1h}_input_tokens.
+	CacheCreation *ClaudeCacheCreationUsage `json:"cache_creation,omitempty"`
+	TextTokens    int                       `json:"text_tokens"`
+	AudioTokens   int                       `json:"audio_tokens"`
+	ImageTokens   int                       `json:"image_tokens"`
 }
 
 // CachedTokenDetails describes subsets of cached_tokens. Pointers distinguish
@@ -304,6 +307,10 @@ func (d InputTokenDetails) Clone() InputTokenDetails {
 		}
 		d.CachedTokensDetails = &cached
 	}
+	if d.CacheCreation != nil {
+		split := *d.CacheCreation
+		d.CacheCreation = &split
+	}
 	return d
 }
 
@@ -319,6 +326,36 @@ func (d InputTokenDetails) CacheCreationTokensTotal() int {
 		return 0
 	}
 	return total
+}
+
+// CacheCreationSplit divides cache writes into the 5-minute and 1-hour TTL
+// buckets reported by Moonshot/Kimi in prompt_tokens_details.cache_creation.
+// Without a split every write is treated as 5m. The 1h bucket never exceeds
+// the total, so 5m + 1h always equals CacheCreationTokensTotal when a total is
+// reported; negative upstream values are clamped to zero.
+func (d InputTokenDetails) CacheCreationSplit() (tokens5m int, tokens1h int) {
+	total := d.CacheCreationTokensTotal()
+	if d.CacheCreation == nil {
+		return total, 0
+	}
+	split5m := max(d.CacheCreation.Ephemeral5mInputTokens, 0)
+	split1h := max(d.CacheCreation.Ephemeral1hInputTokens, 0)
+	if total == 0 {
+		return split5m, split1h
+	}
+	split1h = min(split1h, total)
+	return total - split1h, split1h
+}
+
+// IsKimiCacheModel reports whether a model belongs to the Moonshot/Kimi family
+// that accepts top-level prompt_cache_options and reports the 5m/1h cache
+// write split (kimi-k3, kimi-k3.1-pro, k3.1-pro aliases, vendor/kimi-*).
+func IsKimiCacheModel(model string) bool {
+	name := strings.ToLower(model)
+	if _, after, ok := strings.Cut(name, "/"); ok {
+		name = after
+	}
+	return strings.Contains(name, "kimi") || strings.HasPrefix(name, "k3")
 }
 
 type OutputTokenDetails struct {
