@@ -210,6 +210,9 @@ export interface LogOtherData {
   cache_creation_tokens?: number
   cache_creation_tokens_5m?: number
   cache_creation_tokens_1h?: number
+  // Locally estimated input tokens on logs without billed usage (error logs,
+  // zero-usage consume logs). Display only; never counted in statistics.
+  estimated_prompt_tokens?: number
   claude?: boolean
   model_ratio?: number
   completion_ratio?: number

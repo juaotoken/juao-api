@@ -183,6 +183,59 @@ func appendStreamStatus(relayInfo *relaycommon.RelayInfo, other *model.LogOther)
 	other.SetPublic("stream_status", streamInfo)
 }
 
+// AppendEstimatedPromptTokens records the locally estimated input tokens on
+// logs that carry no billed usage (error logs and zero-usage consume logs).
+// It goes into other only: the prompt_tokens column stays 0, so TPM, usage
+// statistics and reconciliation never count tokens that were not billed.
+func AppendEstimatedPromptTokens(other *model.LogOther, relayInfo *relaycommon.RelayInfo) {
+	if other == nil || relayInfo == nil {
+		return
+	}
+	if tokens := relayInfo.GetEstimatePromptTokens(); tokens > 0 {
+		other.SetPublic("estimated_prompt_tokens", tokens)
+	}
+}
+
+// ZeroUsageReason explains why a finished request carries no billable usage,
+// so the consume log names the real cause instead of guessing a timeout.
+func ZeroUsageReason(relayInfo *relaycommon.RelayInfo) string {
+	const prefix = "上游没有返回计费信息，未扣费："
+	if relayInfo == nil || relayInfo.StreamStatus == nil {
+		return prefix + "上游未返回 usage"
+	}
+	ss := relayInfo.StreamStatus
+	switch outcome := ss.OutcomeSnapshot(); {
+	case outcome.Response == relaycommon.ResponseOutcomeFailed:
+		if outcome.ErrorCode != "" {
+			return prefix + "上游返回 response.failed（" + outcome.ErrorCode + "）"
+		}
+		return prefix + "上游返回 response.failed"
+	case outcome.Response == relaycommon.ResponseOutcomeIncomplete:
+		return prefix + "上游返回 response.incomplete"
+	case outcome.Response == relaycommon.ResponseOutcomeCancelled:
+		return prefix + "上游取消了请求"
+	}
+	firstToken := relayInfo.HasSendResponse()
+	switch ss.EndReason {
+	case relaycommon.StreamEndReasonClientGone:
+		if firstToken {
+			return prefix + "客户端在上游返回 usage 前断开"
+		}
+		return prefix + "客户端在首字前断开"
+	case relaycommon.StreamEndReasonTimeout:
+		return prefix + "流式响应超时"
+	case relaycommon.StreamEndReasonScannerErr:
+		return prefix + "读取上游流出错"
+	case relaycommon.StreamEndReasonPingFail:
+		return prefix + "保活写入失败，连接已断开"
+	case relaycommon.StreamEndReasonEOF, relaycommon.StreamEndReasonDone:
+		if !firstToken {
+			return prefix + "上游连接结束，未返回任何内容"
+		}
+	}
+	return prefix + "上游未返回 usage"
+}
+
 func appendBillingInfo(relayInfo *relaycommon.RelayInfo, other *model.LogOther) {
 	if relayInfo == nil || other == nil {
 		return

@@ -71,6 +71,7 @@ import { cn } from '@/lib/utils'
 
 import { AuditDetailFields } from '../../audit/components/audit-detail-fields'
 import type { UsageLog } from '../../data/schema'
+import { estimatedPromptTokens } from '../../lib/estimated-tokens'
 import {
   parseLogOther,
   getParamOverrideActionLabel,
@@ -384,8 +385,20 @@ function TokenBreakdown(props: { log: UsageLog; other: LogOtherData }) {
   const cacheWrite5m = other.cache_creation_tokens_5m || 0
   const cacheWrite1h = other.cache_creation_tokens_1h || 0
   const hasTokens = promptTokens > 0 || completionTokens > 0
+  const estimatedInput = estimatedPromptTokens(promptTokens, other)
 
-  if (!hasTokens) return null
+  if (!hasTokens) {
+    if (estimatedInput === null) return null
+    return (
+      <DetailSection label={t('Token Breakdown')}>
+        <DetailRow
+          label={t('Input (estimated)')}
+          value={estimatedInput.toLocaleString()}
+          mono
+        />
+      </DetailSection>
+    )
+  }
 
   const rows: Array<{ label: string; value: string }> = []
 

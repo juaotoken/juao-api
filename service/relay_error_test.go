@@ -502,3 +502,31 @@ func TestClaimRawRequestSnapshot(t *testing.T) {
 		})
 	}
 }
+
+func TestProcessChannelErrorRecordsEstimatedPromptTokensAndUpstreamId(t *testing.T) {
+	previousErrorLog := constant.ErrorLogEnabled
+	previousAutoDisable := common.AutomaticDisableChannelEnabled
+	constant.ErrorLogEnabled = true
+	common.AutomaticDisableChannelEnabled = false
+	t.Cleanup(func() {
+		constant.ErrorLogEnabled = previousErrorLog
+		common.AutomaticDisableChannelEnabled = previousAutoDisable
+	})
+	database := setupRawRequestLogTestDB(t)
+
+	c := newRawRequestChannelErrorContext(t, "/v1/chat/completions", `{"model":"glm-5.3"}`)
+	c.Set(common.UpstreamRequestIdKey, "req_075197bed2294a3abe46a074")
+	info := &relaycommon.RelayInfo{}
+	info.SetEstimatePromptTokens(4321)
+	apiErr := types.NewOpenAIError(errors.New("bad request"), types.ErrorCodeBadResponseStatusCode, http.StatusBadRequest)
+
+	ProcessChannelError(c, types.ChannelError{ChannelId: 93, ChannelName: "derouter"}, apiErr, info, false)
+
+	var stored model.Log
+	require.NoError(t, database.Where("type = ?", model.LogTypeError).First(&stored).Error)
+	assert.Equal(t, 0, stored.PromptTokens, "the estimate must never reach the prompt_tokens column")
+	assert.Equal(t, "req_075197bed2294a3abe46a074", stored.UpstreamRequestId)
+	other, err := common.StrToMap(stored.Other)
+	require.NoError(t, err)
+	assert.Equal(t, float64(4321), other["estimated_prompt_tokens"])
+}

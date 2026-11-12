@@ -2984,6 +2984,7 @@
     "Input price is required before saving dependent prices.": "Input price is required before saving dependent prices.",
     "Input token rate": "Input token rate",
     "Input tokens": "Input tokens",
+    "Input (estimated)": "Input (estimated)",
     "Input Tokens": "Input Tokens",
     "Inset": "Inset",
     "Inspect requests, errors, and billing details": "Inspect requests, errors, and billing details",
@@ -6809,8 +6810,7 @@
     "Video Duration": "Video Duration",
     "Resolution": "Resolution",
     "Aspect Ratio": "Aspect Ratio",
-    "Generation Time": "Generation Time"
-,
+    "Generation Time": "Generation Time",
     "Original Price": "Original Price",
     "Consumed": "Consumed"
   }

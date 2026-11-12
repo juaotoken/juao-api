@@ -2984,6 +2984,7 @@
     "Input price is required before saving dependent prices.": "Перед сохранением зависимых цен укажите входную цену.",
     "Input token rate": "Скорость входных токенов",
     "Input tokens": "Входные токены",
+    "Input (estimated)": "Вход (оценка)",
     "Input Tokens": "Входные токены",
     "Inset": "Встроенная",
     "Inspect requests, errors, and billing details": "Проверяйте запросы, ошибки и детали оплаты",
@@ -6809,8 +6810,7 @@
     "Video Duration": "Длительность видео",
     "Resolution": "Разрешение",
     "Aspect Ratio": "Соотношение сторон",
-    "Generation Time": "Время генерации"
-,
+    "Generation Time": "Время генерации",
     "Original Price": "Исходная цена",
     "Consumed": "Израсходовано"
   }

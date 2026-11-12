@@ -1500,3 +1500,40 @@ func TestAppendToolSurchargeLogInfoWritesOnlyStructuredFields(t *testing.T) {
 	assert.NotContains(t, fields, "image_generation_call")
 	assert.NotContains(t, fields, "image_generation_call_price")
 }
+
+func TestZeroUsageReason(t *testing.T) {
+	start := time.Now().Add(-time.Minute)
+	stream := func(end relaycommon.StreamEndReason, firstToken bool, mark func(*relaycommon.StreamStatus)) *relaycommon.RelayInfo {
+		info := &relaycommon.RelayInfo{StartTime: start, FirstResponseTime: start.Add(-time.Second), StreamStatus: relaycommon.NewStreamStatus()}
+		if firstToken {
+			info.FirstResponseTime = start.Add(time.Second)
+		}
+		info.StreamStatus.SetEndReason(end, nil)
+		if mark != nil {
+			mark(info.StreamStatus)
+		}
+		return info
+	}
+	const prefix = "上游没有返回计费信息，未扣费："
+	tests := []struct {
+		name string
+		info *relaycommon.RelayInfo
+		want string
+	}{
+		{name: "client gone before first token", info: stream(relaycommon.StreamEndReasonClientGone, false, nil), want: prefix + "客户端在首字前断开"},
+		{name: "client gone after first token", info: stream(relaycommon.StreamEndReasonClientGone, true, nil), want: prefix + "客户端在上游返回 usage 前断开"},
+		{name: "response failed with code", info: stream(relaycommon.StreamEndReasonEOF, true, func(s *relaycommon.StreamStatus) { s.MarkFailed("server_error", "", 0) }), want: prefix + "上游返回 response.failed（server_error）"},
+		{name: "response failed without code", info: stream(relaycommon.StreamEndReasonEOF, true, func(s *relaycommon.StreamStatus) { s.MarkFailed("", "", 0) }), want: prefix + "上游返回 response.failed"},
+		{name: "response incomplete", info: stream(relaycommon.StreamEndReasonEOF, true, func(s *relaycommon.StreamStatus) { s.MarkIncomplete("max_output_tokens") }), want: prefix + "上游返回 response.incomplete"},
+		{name: "stream timeout", info: stream(relaycommon.StreamEndReasonTimeout, true, nil), want: prefix + "流式响应超时"},
+		{name: "scanner error", info: stream(relaycommon.StreamEndReasonScannerErr, false, nil), want: prefix + "读取上游流出错"},
+		{name: "eof without any content", info: stream(relaycommon.StreamEndReasonEOF, false, nil), want: prefix + "上游连接结束，未返回任何内容"},
+		{name: "eof with content but no usage", info: stream(relaycommon.StreamEndReasonEOF, true, nil), want: prefix + "上游未返回 usage"},
+		{name: "non-stream", info: &relaycommon.RelayInfo{}, want: prefix + "上游未返回 usage"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, ZeroUsageReason(tc.info))
+		})
+	}
+}

@@ -3,6 +3,7 @@ package service
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -53,4 +54,29 @@ func TestIOCopyBytesGracefullyKeepsPlatformMshHeaders(t *testing.T) {
 	assert.Equal(t, "6912", w.Header().Get(MshCacheWrite1hHeader))
 	assert.Equal(t, "0", w.Header().Get(MshCacheWrite5mHeader))
 	assert.Equal(t, "kept", w.Header().Get("X-Other"))
+}
+
+func TestUpstreamRequestIdFromHeader(t *testing.T) {
+	tests := []struct {
+		name    string
+		headers map[string]string
+		want    string
+	}{
+		{name: "new-api upstream", headers: map[string]string{"X-Oneapi-Request-Id": "202611121019", "X-Request-Id": "other"}, want: "202611121019"},
+		{name: "tencent maas", headers: map[string]string{"X-Request-Id": "377422a4-170a-46e4-bd7a-2bcc43b530b3", "X-Trace-Id": "377422a4170a"}, want: "377422a4-170a-46e4-bd7a-2bcc43b530b3"},
+		{name: "aliyun wuying lowercase", headers: map[string]string{"x-request-id": "ff7a13c3-5811-4c74-a189-5716521ac5cf"}, want: "ff7a13c3-5811-4c74-a189-5716521ac5cf"},
+		{name: "derouter", headers: map[string]string{"request-id": "req_4bbde67f00e14d6091d49968"}, want: "req_4bbde67f00e14d6091d49968"},
+		{name: "azure", headers: map[string]string{"Apim-Request-Id": "azure-1"}, want: "azure-1"},
+		{name: "none", headers: map[string]string{"X-Trace-Id": "only-trace"}, want: ""},
+		{name: "truncated to column width", headers: map[string]string{"X-Request-Id": strings.Repeat("a", 200)}, want: strings.Repeat("a", 128)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			header := http.Header{}
+			for k, v := range tc.headers {
+				header.Set(k, v)
+			}
+			assert.Equal(t, tc.want, UpstreamRequestIdFromHeader(header))
+		})
+	}
 }

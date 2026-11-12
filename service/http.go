@@ -37,6 +37,29 @@ func SetMoonshotCacheWriteHeaders(c *gin.Context, usage *dto.Usage) {
 	c.Writer.Header().Set(MshCacheWrite1hHeader, strconv.Itoa(max(tokens1h, 0)))
 }
 
+// upstreamRequestIdHeaders lists the response headers upstreams use for their
+// request ID, in priority order: new-api sites send X-Oneapi-Request-Id,
+// Tencent MaaS and Aliyun gateways send X-Request-Id, derouter sends
+// Request-Id, and Azure OpenAI sends Apim-Request-Id.
+var upstreamRequestIdHeaders = []string{common.RequestIdKey, "X-Request-Id", "Request-Id", "Apim-Request-Id"}
+
+// maxUpstreamRequestIdLength matches logs.upstream_request_id varchar(128).
+const maxUpstreamRequestIdLength = 128
+
+// UpstreamRequestIdFromHeader returns the upstream request ID carried by the
+// response headers, or "" when the upstream sends none.
+func UpstreamRequestIdFromHeader(header http.Header) string {
+	for _, name := range upstreamRequestIdHeaders {
+		if id := strings.TrimSpace(header.Get(name)); id != "" {
+			if len(id) > maxUpstreamRequestIdLength {
+				id = id[:maxUpstreamRequestIdLength]
+			}
+			return id
+		}
+	}
+	return ""
+}
+
 func CloseResponseBodyGracefully(httpResponse *http.Response) {
 	if httpResponse == nil || httpResponse.Body == nil {
 		return

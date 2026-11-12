@@ -2984,6 +2984,7 @@
     "Input price is required before saving dependent prices.": "儲存依賴價格前必須先填寫輸入價格。",
     "Input token rate": "輸入 Token 速率",
     "Input tokens": "輸入 token",
+    "Input (estimated)": "輸入（估算）",
     "Input Tokens": "輸入 Token",
     "Inset": "內嵌",
     "Inspect requests, errors, and billing details": "查看請求、錯誤和收費詳情",
@@ -6809,8 +6810,7 @@
     "Video Duration": "影片時長",
     "Resolution": "解析度",
     "Aspect Ratio": "畫面比例",
-    "Generation Time": "生成耗時"
-,
+    "Generation Time": "生成耗時",
     "Original Price": "原價",
     "Consumed": "消耗"
   }

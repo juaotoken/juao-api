@@ -2984,6 +2984,7 @@
     "Input price is required before saving dependent prices.": "依存する価格を保存する前に入力価格が必要です。",
     "Input token rate": "入力トークン速度",
     "Input tokens": "入力トークン",
+    "Input (estimated)": "入力（推定）",
     "Input Tokens": "入力トークン",
     "Inset": "インセット",
     "Inspect requests, errors, and billing details": "リクエスト、エラー、請求詳細を確認",
@@ -6809,8 +6810,7 @@
     "Video Duration": "動画の長さ",
     "Resolution": "解像度",
     "Aspect Ratio": "アスペクト比",
-    "Generation Time": "生成時間"
-,
+    "Generation Time": "生成時間",
     "Original Price": "元の価格",
     "Consumed": "消費"
   }

@@ -2984,6 +2984,7 @@
     "Input price is required before saving dependent prices.": "Cần có giá đầu vào trước khi lưu các giá phụ thuộc.",
     "Input token rate": "Tốc độ token đầu vào",
     "Input tokens": "Token đầu vào",
+    "Input (estimated)": "Đầu vào (ước tính)",
     "Input Tokens": "Token đầu vào",
     "Inset": "Khung trong",
     "Inspect requests, errors, and billing details": "Kiểm tra yêu cầu, lỗi và chi tiết thanh toán",
@@ -6809,8 +6810,7 @@
     "Video Duration": "Thời lượng video",
     "Resolution": "Độ phân giải",
     "Aspect Ratio": "Tỷ lệ khung hình",
-    "Generation Time": "Thời gian tạo"
-,
+    "Generation Time": "Thời gian tạo",
     "Original Price": "Giá gốc",
     "Consumed": "Tiêu thụ"
   }
