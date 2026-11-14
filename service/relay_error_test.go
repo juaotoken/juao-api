@@ -17,6 +17,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
@@ -529,4 +530,67 @@ func TestProcessChannelErrorRecordsEstimatedPromptTokensAndUpstreamId(t *testing
 	other, err := common.StrToMap(stored.Other)
 	require.NoError(t, err)
 	assert.Equal(t, float64(4321), other["estimated_prompt_tokens"])
+}
+
+func TestCheckInputTokenLimitRejectsAfterChannelSelection(t *testing.T) {
+	previousEnabled, previousLimit := setting.InputTokenLimitEnabled, setting.InputTokenLimit
+	previousErrorLog, previousAutoDisable := constant.ErrorLogEnabled, common.AutomaticDisableChannelEnabled
+	t.Cleanup(func() {
+		setting.InputTokenLimitEnabled, setting.InputTokenLimit = previousEnabled, previousLimit
+		constant.ErrorLogEnabled, common.AutomaticDisableChannelEnabled = previousErrorLog, previousAutoDisable
+	})
+	setting.InputTokenLimit = 1000
+	estimate := func(tokens int) *relaycommon.RelayInfo {
+		info := &relaycommon.RelayInfo{}
+		info.SetEstimatePromptTokens(tokens)
+		return info
+	}
+
+	tests := []struct {
+		name    string
+		enabled bool
+		tokens  int
+		reject  bool
+	}{
+		{name: "below the limit", enabled: true, tokens: 999},
+		{name: "exactly the limit", enabled: true, tokens: 1000},
+		{name: "above the limit", enabled: true, tokens: 1001, reject: true},
+		{name: "disabled", enabled: false, tokens: 5000},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			setting.InputTokenLimitEnabled = tc.enabled
+			apiErr := CheckInputTokenLimit(estimate(tc.tokens))
+			if !tc.reject {
+				assert.Nil(t, apiErr)
+				return
+			}
+			require.NotNil(t, apiErr)
+			assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+			assert.Equal(t, types.ErrorCodeInputTokensExceeded, apiErr.GetErrorCode())
+			assert.Contains(t, apiErr.Error(), "1001")
+		})
+	}
+
+	// The rejection is final, local and logged against the selected channel.
+	setting.InputTokenLimitEnabled = true
+	constant.ErrorLogEnabled, common.AutomaticDisableChannelEnabled = true, true
+	database := setupRawRequestLogTestDB(t)
+	c := newRawRequestChannelErrorContext(t, "/v1/chat/completions", `{"model":"glm-5.3"}`)
+	apiErr := CheckInputTokenLimit(estimate(1500))
+	require.NotNil(t, apiErr)
+	assert.False(t, ShouldDisableChannel(apiErr), "an oversized prompt must not count against channel health")
+	assert.Equal(t, "stop", DecideRelayRetry(c, apiErr, 3).Action, "an oversized prompt is never retried on another channel")
+
+	ProcessChannelError(c, types.ChannelError{ChannelId: 93, ChannelName: "derouter"}, apiErr, estimate(1500), true)
+
+	var stored model.Log
+	require.NoError(t, database.Where("type = ?", model.LogTypeError).First(&stored).Error)
+	assert.Equal(t, 93, stored.ChannelId)
+	assert.Contains(t, stored.Content, "status_code=400")
+	assert.Contains(t, stored.Content, "超过上限 1000")
+	other, err := common.StrToMap(stored.Other)
+	require.NoError(t, err)
+	assert.Equal(t, string(types.ErrorCodeInputTokensExceeded), other["error_code"])
+	assert.Equal(t, float64(1500), other["estimated_prompt_tokens"])
 }

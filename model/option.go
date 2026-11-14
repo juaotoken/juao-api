@@ -183,6 +183,8 @@ func InitOptionMap() {
 	common.OptionMap["CheckSensitiveOnPromptEnabled"] = strconv.FormatBool(setting.CheckSensitiveOnPromptEnabled)
 	common.OptionMap["StopOnSensitiveEnabled"] = strconv.FormatBool(setting.StopOnSensitiveEnabled)
 	common.OptionMap["SensitiveWords"] = setting.SensitiveWordsToString()
+	common.OptionMap["InputTokenLimitEnabled"] = strconv.FormatBool(setting.InputTokenLimitEnabled)
+	common.OptionMap["InputTokenLimit"] = strconv.Itoa(setting.InputTokenLimit)
 	common.OptionMap["StreamCacheQueueLength"] = strconv.Itoa(setting.StreamCacheQueueLength)
 	common.OptionMap["AutomaticDisableKeywords"] = operation_setting.AutomaticDisableKeywordsToString()
 	common.OptionMap["AutomaticDisableStatusCodes"] = operation_setting.AutomaticDisableStatusCodesToString()
@@ -452,6 +454,8 @@ func updateOptionMap(key string, value string) (err error) {
 			operation_setting.SelfUseModeEnabled = boolValue
 		case "CheckSensitiveOnPromptEnabled":
 			setting.CheckSensitiveOnPromptEnabled = boolValue
+		case "InputTokenLimitEnabled":
+			setting.InputTokenLimitEnabled = boolValue
 		case "ModelRequestRateLimitEnabled":
 			setting.ModelRequestRateLimitEnabled = boolValue
 		case "StopOnSensitiveEnabled":
@@ -633,6 +637,10 @@ func updateOptionMap(key string, value string) (err error) {
 		err = setting.UpdateModelRequestRateLimitGroupByJSONString(value)
 	case "RetryTimes":
 		common.RetryTimes, _ = strconv.Atoi(value)
+	case "InputTokenLimit":
+		if limit, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && limit > 0 {
+			setting.InputTokenLimit = limit
+		}
 	case "ErrorLogRawRequestBodyLimit":
 		if limit, err := strconv.Atoi(strings.TrimSpace(value)); err == nil {
 			common.ErrorLogRawRequestBodyLimit = min(max(limit, 0), common.ErrorLogRawRequestBodyLimitMax)

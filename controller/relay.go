@@ -168,6 +168,14 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			break
 		}
 		service.AppendUsedChannel(c, channel.Id)
+		if limitErr := service.CheckInputTokenLimit(relayInfo); limitErr != nil {
+			newAPIError = limitErr
+			relayInfo.LastError = newAPIError
+			decision := service.DecideRelayRetry(c, newAPIError, retryTimes-retryParam.GetRetry())
+			service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
+			processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError, relayInfo, service.ClaimRawRequestSnapshot(c, decision, retryParam.GetRetry()))
+			break
+		}
 		if billingErr := service.PrepareTieredBillingForSelectedGroup(c, relayInfo); billingErr != nil {
 			newAPIError = billingErr
 			break

@@ -32,6 +32,7 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
+import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -45,12 +46,18 @@ import {
 } from '../components/settings-form-layout'
 import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
+import {
+  positiveIntegerSchema,
+  safeNumberFieldProps,
+} from '../utils/numeric-field'
 import { useSavePolicy } from './use-save-policy'
 
 const sensitiveSchema = z.object({
   CheckSensitiveEnabled: z.boolean(),
   CheckSensitiveOnPromptEnabled: z.boolean(),
   SensitiveWords: z.string().optional(),
+  InputTokenLimitEnabled: z.boolean(),
+  InputTokenLimit: positiveIntegerSchema('Enter a positive integer'),
 })
 
 type SensitiveFormValues = z.infer<typeof sensitiveSchema>
@@ -108,7 +115,7 @@ export function RequestChecksSection({
           <SettingsPageFormActions
             onSave={form.handleSubmit(onSubmit)}
             isSaving={form.formState.isSubmitting}
-            saveLabel='Save sensitive words'
+            saveLabel='Save request checks'
           />
           <Alert>
             <AlertDescription>
@@ -190,6 +197,56 @@ export function RequestChecksSection({
                 <FormDescription>
                   {t(
                     'Each line represents one keyword. Leave blank to disable the list but keep the switch states.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <h3 className='text-sm font-medium'>{t('Input token limit')}</h3>
+          <SettingsControlGroup>
+            <FormField
+              control={form.control}
+              name='InputTokenLimitEnabled'
+              render={({ field }) => (
+                <SettingsSwitchItem>
+                  <SettingsSwitchContent>
+                    <FormLabel>{t('Limit input tokens')}</FormLabel>
+                    <FormDescription>
+                      {t(
+                        'After a channel is selected, requests whose estimated input tokens exceed the limit are rejected with 400 and recorded in the error log. They are not retried and do not affect channel health.'
+                      )}
+                    </FormDescription>
+                  </SettingsSwitchContent>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                </SettingsSwitchItem>
+              )}
+            />
+          </SettingsControlGroup>
+          <FormField
+            control={form.control}
+            name='InputTokenLimit'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Maximum input tokens')}</FormLabel>
+                <FormControl>
+                  <Input
+                    type='number'
+                    min={1}
+                    step={1}
+                    disabled={!form.watch('InputTokenLimitEnabled')}
+                    {...safeNumberFieldProps(field)}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'Default 1000000. A request equal to the limit is allowed.'
                   )}
                 </FormDescription>
                 <FormMessage />

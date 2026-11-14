@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -117,6 +118,28 @@ func TestRequestPolicyDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, "2", option.Value)
 			loadOptionsFromDatabase()
 			assert.Equal(t, "strict", CurrentRequestPolicy().Affinity.SessionMode, "a failed save keeps the persisted global mode")
+
+			// 输入 token 上限：默认开启、1000000；保存后持久化并同步运行时全局，非法值被拒绝且不改动快照。
+			assert.Equal(t, "true", CurrentRequestPolicy().Options["InputTokenLimitEnabled"])
+			assert.Equal(t, "1000000", CurrentRequestPolicy().Options["InputTokenLimit"])
+			require.NoError(t, UpdateRequestPolicyOptions(map[string]string{"InputTokenLimit": "500000", "InputTokenLimitEnabled": "false"}))
+			loadOptionsFromDatabase()
+			assert.Equal(t, 500000, setting.InputTokenLimit)
+			assert.False(t, setting.InputTokenLimitEnabled)
+			snapshot = CurrentRequestPolicy()
+			for _, invalid := range []map[string]string{
+				{"InputTokenLimit": "0"},
+				{"InputTokenLimit": "-1"},
+				{"InputTokenLimit": "1.5"},
+				{"InputTokenLimit": "abc"},
+				{"InputTokenLimit": "3000000000"},
+				{"InputTokenLimitEnabled": "maybe"},
+			} {
+				assert.Error(t, UpdateRequestPolicyOptions(invalid), invalid)
+				assert.Same(t, snapshot, CurrentRequestPolicy())
+			}
+			assert.Equal(t, 500000, setting.InputTokenLimit, "a rejected save keeps the runtime limit")
+			require.NoError(t, UpdateRequestPolicyOptions(map[string]string{"InputTokenLimit": "1000000", "InputTokenLimitEnabled": "true"}))
 
 			// 分组独立重试设置：持久化、重载后仍生效；auto 分组与非法值被拒绝且不改动快照。
 			groupOverrides := `{"非直连-CC-MAX":{"retry_times":4,"status_codes":"429,500-599"},"Gemini（非直连）":{"status_codes":"502"}}`

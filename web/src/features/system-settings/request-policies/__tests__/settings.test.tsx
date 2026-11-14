@@ -190,7 +190,7 @@ describe('request policy settings', () => {
   it.each([
     ['retry', 'Save Changes'],
     ['health', 'Save Changes'],
-    ['filtering', 'Save sensitive words'],
+    ['filtering', 'Save request checks'],
     ['affinity', 'Save Changes'],
   ])(
     'opening %s and saving unchanged values does not write options',
@@ -243,7 +243,7 @@ describe('request policy settings', () => {
       screen.getByRole('textbox', { name: 'Blocked keywords' })
     ).toHaveValue('blocked')
     await userEvent.click(
-      screen.getByRole('button', { name: 'Save sensitive words' })
+      screen.getByRole('button', { name: 'Save request checks' })
     )
     await waitFor(() =>
       expect(api.patch).toHaveBeenCalledExactlyOnceWith(
@@ -251,6 +251,40 @@ describe('request policy settings', () => {
         { options: { CheckSensitiveEnabled: 'false' } }
       )
     )
+  })
+
+  it('input token limit defaults to enabled at 1000000 and saves a new limit', async () => {
+    await renderPolicies('/system-settings/request-policies/filtering')
+    expect(
+      await screen.findByRole('switch', { name: 'Limit input tokens' })
+    ).toBeChecked()
+    const limit = screen.getByRole('spinbutton', {
+      name: 'Maximum input tokens',
+    })
+    expect(limit).toHaveValue(1000000)
+    fireEvent.change(limit, { target: { value: '200000' } })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save request checks' })
+    )
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledExactlyOnceWith(
+        '/api/option/request_policy',
+        { options: { InputTokenLimit: '200000' } }
+      )
+    )
+  })
+
+  it('a zero input token limit shows validation and does not save', async () => {
+    await renderPolicies('/system-settings/request-policies/filtering')
+    const limit = await screen.findByRole('spinbutton', {
+      name: 'Maximum input tokens',
+    })
+    fireEvent.change(limit, { target: { value: '0' } })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save request checks' })
+    )
+    expect(await screen.findByText('Enter a positive integer')).toBeVisible()
+    expect(api.patch).not.toHaveBeenCalled()
   })
 
   it('refreshing another policy keeps unsaved filter text', async () => {
