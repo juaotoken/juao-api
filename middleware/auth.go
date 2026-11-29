@@ -308,6 +308,13 @@ func AssetAuth() func(c *gin.Context) {
 			}
 			userCache, cacheErr := model.GetUserCache(token.UserId)
 			if cacheErr != nil {
+				// A token outliving its user is an authentication failure, not a
+				// server fault; answering 500 would also leak that the user id
+				// exists in some other table.
+				if errors.Is(cacheErr, gorm.ErrRecordNotFound) {
+					abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
+					return
+				}
 				common.SysLog(fmt.Sprintf("AssetAuth GetUserCache error for user %d: %v", token.UserId, cacheErr))
 				abortWithOpenAiMessage(c, http.StatusInternalServerError, common.TranslateMessage(c, i18n.MsgDatabaseError))
 				return

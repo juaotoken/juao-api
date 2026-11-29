@@ -6,10 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/QuantumNous/new-api/common"
 
 	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss"
 	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss/credentials"
@@ -160,21 +164,99 @@ func DeleteAssetObject(ctx context.Context, objectKey string) error {
 	return storage.Delete(ctx, objectKey)
 }
 
-// DownloadAssetURL fetches a user-supplied URL through the SSRF-protected
-// client, refusing bodies larger than the storage quota and aborting as soon
-// as the download exceeds it.
+// assetURLProtection is the SSRF policy for user-supplied asset URLs. It is
+// independent of the global relay fetch setting: an operator who disables SSRF
+// protection for upstream relays must not thereby let any user make this
+// process fetch internal addresses.
+func assetURLProtection() (*common.SSRFProtection, error) {
+	return common.NewSSRFProtectionFromFetchSetting(
+		false, // never allow private/loopback/link-local targets
+		false, // domain filter mode off: no whitelist
+		false, // IP filter mode off: no per-IP whitelist
+		nil,   // domain list unused
+		nil,   // ip list unused
+		[]string{"80", "443"},
+		false, // only validate the literal host here
+	)
+}
+
+// assetURLClient dials the addresses that assetURLProtection approved. The
+// hostname is resolved once, every resolved IP is checked, and the connection
+// is made to that checked IP, so a second DNS answer cannot swap in an
+// internal address between validation and dial.
+func assetURLClient(protection *common.SSRFProtection) *http.Client {
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	transport := &http.Transport{
+		ForceAttemptHTTP2:   true,
+		MaxIdleConns:        4,
+		TLSHandshakeTimeout: 15 * time.Second,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, portText, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			port, err := strconv.Atoi(portText)
+			if err != nil {
+				return nil, err
+			}
+			if err := protection.ValidateNetworkTarget(host, port); err != nil {
+				return nil, err
+			}
+			if ip := net.ParseIP(host); ip != nil {
+				return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portText))
+			}
+			resolved, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if err != nil {
+				return nil, fmt.Errorf("DNS resolution failed for %s: %v", host, err)
+			}
+			var lastErr error
+			for _, ipAddr := range resolved {
+				if ipAddr.IP == nil {
+					continue
+				}
+				if err := protection.ValidateResolvedIP(host, ipAddr.IP); err != nil {
+					return nil, err
+				}
+				conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ipAddr.IP.String(), portText))
+				if err == nil {
+					return conn, nil
+				}
+				lastErr = err
+			}
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, fmt.Errorf("DNS resolution for %s returned no usable address", host)
+		},
+	}
+	return &http.Client{
+		Transport: transport,
+		Timeout:   10 * time.Minute,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 3 {
+				return errors.New("too many redirects")
+			}
+			return protection.ValidateURL(req.URL.String())
+		},
+	}
+}
+
+// DownloadAssetURL fetches a user-supplied URL with mandatory SSRF filtering,
+// refusing bodies larger than the remaining quota.
 func DownloadAssetURL(ctx context.Context, rawURL string, maxBytes int64) ([]byte, string, error) {
-	if err := ValidateSSRFProtectedFetchURL(rawURL); err != nil {
-		return nil, "", fmt.Errorf("request reject: %v", err)
+	protection, err := assetURLProtection()
+	if err != nil {
+		return nil, "", fmt.Errorf("asset URL policy: %w", err)
+	}
+	if err := protection.ValidateURL(rawURL); err != nil {
+		return nil, "", fmt.Errorf("URL rejected: %v", err)
 	}
 	limit := min(int64(assetURLDownloadCap), max(0, maxBytes))
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, "", err
 	}
-	response, err := GetSSRFProtectedHTTPClient().Do(request)
+	response, err := assetURLClient(protection).Do(request)
 	if err != nil {
 		return nil, "", err
 	}
