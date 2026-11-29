@@ -119,7 +119,7 @@ export function useSidebarData(): SidebarData {
           },
           {
             title: t('Assets'),
-            url: '/assets',
+            url: '/asset-library',
             icon: Image,
           },
           {

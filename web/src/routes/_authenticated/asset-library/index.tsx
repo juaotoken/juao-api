@@ -20,6 +20,6 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { AssetLibrary } from '@/features/assets'
 
-export const Route = createFileRoute('/_authenticated/assets/')({
+export const Route = createFileRoute('/_authenticated/asset-library/')({
   component: AssetLibrary,
 })
