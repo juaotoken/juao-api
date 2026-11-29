@@ -174,7 +174,7 @@ func ListPlatformAssets(userID int, groupID string, ungroupedOnly bool, keyword 
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	var assets []*PlatformAsset
+	assets := make([]*PlatformAsset, 0, limit)
 	err := query.Order("id DESC").Offset(offset).Limit(limit).Find(&assets).Error
 	return assets, total, err
 }
@@ -232,7 +232,7 @@ func ListPlatformAssetGroups(userID int, offset, limit int) ([]PlatformAssetGrou
 		Select("logical_group_id, COUNT(*) AS asset_count").
 		Where("user_id = ? AND status = ?", userID, PlatformAssetStatusActive).
 		Group("logical_group_id")
-	var items []PlatformAssetGroupSummary
+	items := make([]PlatformAssetGroupSummary, 0, limit)
 	err := DB.Table("platform_asset_groups AS g").
 		Select("g.logical_group_id, g.name, COALESCE(c.asset_count, 0) AS asset_count, g.created_at").
 		Joins("LEFT JOIN (?) AS c ON c.logical_group_id = g.logical_group_id", counts).

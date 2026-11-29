@@ -61,6 +61,13 @@ interface ServerBody<T> {
 
 export class AssetApiError extends Error {}
 
+// An aggregate over an empty result set yields a nil slice, which Go encodes
+// as JSON null. Normalising here keeps callers free of null checks before
+// mapping over a page.
+function normalizePage<T>(page: AssetPage<T>): AssetPage<T> {
+  return { ...page, items: page.items ?? [], total: page.total ?? 0 }
+}
+
 function requireAssetSuccess<T>(body: ServerBody<T>): T {
   if (!body?.success) {
     throw new AssetApiError(body?.message || 'Asset request failed')
@@ -85,7 +92,7 @@ export async function listAssets(params: {
   const res = await api.get<ServerBody<AssetPage<PlatformAsset>>>(
     `/api/assets?${query.toString()}`
   )
-  return requireAssetSuccess(res.data)
+  return normalizePage(requireAssetSuccess(res.data))
 }
 
 export async function uploadAsset(params: {
@@ -167,7 +174,11 @@ export async function listAssetGroups(params: {
   const res = await api.get<
     ServerBody<AssetPage<PlatformAssetGroup> & { ungrouped_count: number }>
   >(`/api/assets/groups?page=${params.page}&page_size=${params.pageSize}`)
-  return requireAssetSuccess(res.data)
+  const data = requireAssetSuccess(res.data)
+  return {
+    ...normalizePage(data),
+    ungrouped_count: data.ungrouped_count ?? 0,
+  }
 }
 
 export async function createAssetGroup(
