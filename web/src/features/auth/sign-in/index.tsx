@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { useStatus } from '@/hooks/use-status'
 
 import { AuthLayout } from '../auth-layout'
+import { RegisterContactNotice } from '../components/register-contact-notice'
 import { TermsFooter } from '../components/terms-footer'
 import { UserAuthForm } from './components/user-auth-form'
 
@@ -54,11 +55,15 @@ export function SignIn() {
 
         <UserAuthForm redirectTo={redirect} />
 
-        <TermsFooter
-          variant='sign-in'
-          status={status}
-          className='text-center'
-        />
+        <div className='space-y-3'>
+          <RegisterContactNotice />
+
+          <TermsFooter
+            variant='sign-in'
+            status={status}
+            className='text-center'
+          />
+        </div>
       </div>
     </AuthLayout>
   )
