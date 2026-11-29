@@ -6818,6 +6818,10 @@
     "Aspect Ratio": "Соотношение сторон",
     "Generation Time": "Время генерации",
     "Original Price": "Исходная цена",
-    "Consumed": "Израсходовано"
+    "Consumed": "Израсходовано",
+    "Waffo Pancake unit price (USD per ¥1)": "Цена за единицу Waffo Pancake (USD за ¥1)",
+    "Base USD amount charged for each ¥1 of site top-up quota. 0.1428571 means 1 USD = 7 CNY.": "Базовая сумма в USD за каждый ¥1 пополняемой квоты. 0.1428571 означает 1 USD = 7 CNY.",
+    "Preview: 1 USD ≈ {{rate}} CNY; top up ¥{{amount}} → US${{usd}} (excluding discounts, group ratio, taxes and channel FX).": "Предпросмотр: 1 USD ≈ {{rate}} CNY; пополнение ¥{{amount}} → US${{usd}} (без скидок, группового коэффициента, налогов и конвертации канала).",
+    "Unit price must be greater than 0 and no more than 10": "Цена за единицу должна быть больше 0 и не больше 10"
   }
 }

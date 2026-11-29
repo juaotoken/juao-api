@@ -6818,6 +6818,10 @@
     "Aspect Ratio": "Aspect Ratio",
     "Generation Time": "Generation Time",
     "Original Price": "Original Price",
-    "Consumed": "Consumed"
+    "Consumed": "Consumed",
+    "Waffo Pancake unit price (USD per ¥1)": "Waffo Pancake unit price (USD per ¥1)",
+    "Base USD amount charged for each ¥1 of site top-up quota. 0.1428571 means 1 USD = 7 CNY.": "Base USD amount charged for each ¥1 of site top-up quota. 0.1428571 means 1 USD = 7 CNY.",
+    "Preview: 1 USD ≈ {{rate}} CNY; top up ¥{{amount}} → US${{usd}} (excluding discounts, group ratio, taxes and channel FX).": "Preview: 1 USD ≈ {{rate}} CNY; top up ¥{{amount}} → US${{usd}} (excluding discounts, group ratio, taxes and channel FX).",
+    "Unit price must be greater than 0 and no more than 10": "Unit price must be greater than 0 and no more than 10"
   }
 }

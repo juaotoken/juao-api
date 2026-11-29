@@ -6818,6 +6818,10 @@
     "Aspect Ratio": "畫面比例",
     "Generation Time": "生成耗時",
     "Original Price": "原價",
-    "Consumed": "消耗"
+    "Consumed": "消耗",
+    "Waffo Pancake unit price (USD per ¥1)": "Waffo Pancake 支付單價（USD/元）",
+    "Base USD amount charged for each ¥1 of site top-up quota. 0.1428571 means 1 USD = 7 CNY.": "每 1 元站內儲值額度對應的美元基礎金額。0.1428571 表示 1 USD = 7 CNY。",
+    "Preview: 1 USD ≈ {{rate}} CNY; top up ¥{{amount}} → US${{usd}} (excluding discounts, group ratio, taxes and channel FX).": "換算預覽：1 USD ≈ {{rate}} CNY；儲值 {{amount}} 元 → US${{usd}}（不含折扣、倍率、稅費及渠道換匯）。",
+    "Unit price must be greater than 0 and no more than 10": "單價必須大於 0 且不超過 10"
   }
 }

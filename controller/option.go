@@ -311,6 +311,14 @@ func UpdateOption(c *gin.Context) {
 			})
 			return
 		}
+	case "WaffoPancakeUnitPrice":
+		if _, err = setting.ParseWaffoPancakeUnitPrice(option.Value.(string)); err != nil {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"message": err.Error(),
+			})
+			return
+		}
 	case "claude.default_max_tokens":
 		err = model_setting.ValidateClaudeDefaultMaxTokens(option.Value.(string))
 		if err != nil {

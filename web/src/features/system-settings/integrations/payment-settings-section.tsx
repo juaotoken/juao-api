@@ -76,6 +76,10 @@ import {
   type WaffoPancakeSettingsValues,
 } from './waffo-pancake-settings-section'
 import {
+  WAFFO_PANCAKE_UNIT_PRICE_ERROR,
+  isValidWaffoPancakeUnitPrice,
+} from './waffo-pancake-unit-price'
+import {
   type PayMethod,
   WaffoSettingsSection,
   type WaffoSettingsValues,
@@ -177,6 +181,11 @@ const paymentSchema = z.object({
   WaffoPancakeMerchantID: z.string(),
   WaffoPancakePrivateKey: z.string(),
   WaffoPancakeReturnURL: z.string(),
+  WaffoPancakeUnitPrice: z.coerce
+    .number()
+    .refine(isValidWaffoPancakeUnitPrice, {
+      message: WAFFO_PANCAKE_UNIT_PRICE_ERROR,
+    }),
 })
 
 type PaymentFormValues = z.infer<typeof paymentSchema>
@@ -458,6 +467,7 @@ export function PaymentSettingsSection({
       WaffoPancakeReturnURL: removeTrailingSlash(
         values.WaffoPancakeReturnURL.trim()
       ),
+      WaffoPancakeUnitPrice: values.WaffoPancakeUnitPrice,
     }
 
     const initial = {
@@ -505,6 +515,7 @@ export function PaymentSettingsSection({
       WaffoPancakeReturnURL: removeTrailingSlash(
         initialRef.current.WaffoPancakeReturnURL.trim()
       ),
+      WaffoPancakeUnitPrice: initialRef.current.WaffoPancakeUnitPrice,
     }
 
     const updates: Array<{ key: string; value: string | number | boolean }> = []
@@ -702,6 +713,13 @@ export function PaymentSettingsSection({
       updates.push({ key: 'WaffoPayMethods', value: sanitized.WaffoPayMethods })
     }
 
+    if (sanitized.WaffoPancakeUnitPrice !== initial.WaffoPancakeUnitPrice) {
+      updates.push({
+        key: 'WaffoPancakeUnitPrice',
+        value: String(sanitized.WaffoPancakeUnitPrice),
+      })
+    }
+
     const hasWaffoPancakeChanges =
       sanitized.WaffoPancakeMerchantID !== initial.WaffoPancakeMerchantID ||
       sanitized.WaffoPancakePrivateKey.length > 0 ||
@@ -796,6 +814,7 @@ export function PaymentSettingsSection({
     WaffoPancakeMerchantID: currentFormValues.WaffoPancakeMerchantID,
     WaffoPancakePrivateKey: currentFormValues.WaffoPancakePrivateKey,
     WaffoPancakeReturnURL: currentFormValues.WaffoPancakeReturnURL,
+    WaffoPancakeUnitPrice: currentFormValues.WaffoPancakeUnitPrice,
   }
 
   return (
@@ -1617,6 +1636,9 @@ export function PaymentSettingsSection({
                 selectedBinding={waffoPancakeSelection}
                 savedBinding={waffoPancakeSavedBinding}
                 onSelectedBindingChange={setWaffoPancakeSelection}
+                unitPriceError={
+                  form.formState.errors.WaffoPancakeUnitPrice?.message
+                }
               />
             </TabsContent>
 

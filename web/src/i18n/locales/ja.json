@@ -6818,6 +6818,10 @@
     "Aspect Ratio": "アスペクト比",
     "Generation Time": "生成時間",
     "Original Price": "元の価格",
-    "Consumed": "消費"
+    "Consumed": "消費",
+    "Waffo Pancake unit price (USD per ¥1)": "Waffo Pancake 支払単価（USD/元）",
+    "Base USD amount charged for each ¥1 of site top-up quota. 0.1428571 means 1 USD = 7 CNY.": "サイト内チャージ額 1 元あたりの米ドル基本金額。0.1428571 は 1 USD = 7 CNY を意味します。",
+    "Preview: 1 USD ≈ {{rate}} CNY; top up ¥{{amount}} → US${{usd}} (excluding discounts, group ratio, taxes and channel FX).": "プレビュー：1 USD ≈ {{rate}} CNY；{{amount}} 元チャージ → US${{usd}}（割引・倍率・税金・チャネル為替を除く）。",
+    "Unit price must be greater than 0 and no more than 10": "単価は 0 より大きく 10 以下である必要があります"
   }
 }

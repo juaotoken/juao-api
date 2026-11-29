@@ -6818,6 +6818,10 @@
     "Aspect Ratio": "Tỷ lệ khung hình",
     "Generation Time": "Thời gian tạo",
     "Original Price": "Giá gốc",
-    "Consumed": "Tiêu thụ"
+    "Consumed": "Tiêu thụ",
+    "Waffo Pancake unit price (USD per ¥1)": "Đơn giá Waffo Pancake (USD cho mỗi ¥1)",
+    "Base USD amount charged for each ¥1 of site top-up quota. 0.1428571 means 1 USD = 7 CNY.": "Số tiền USD cơ bản tính cho mỗi ¥1 hạn mức nạp. 0.1428571 nghĩa là 1 USD = 7 CNY.",
+    "Preview: 1 USD ≈ {{rate}} CNY; top up ¥{{amount}} → US${{usd}} (excluding discounts, group ratio, taxes and channel FX).": "Xem trước: 1 USD ≈ {{rate}} CNY; nạp ¥{{amount}} → US${{usd}} (chưa gồm chiết khấu, hệ số nhóm, thuế và chênh lệch tỷ giá kênh).",
+    "Unit price must be greater than 0 and no more than 10": "Đơn giá phải lớn hơn 0 và không vượt quá 10"
   }
 }

@@ -26,6 +26,8 @@ import { Combobox } from '@/components/ui/combobox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { removeTrailingSlash } from './utils'
@@ -36,11 +38,17 @@ import {
   createWaffoPancakePair,
   listWaffoPancakeCatalog,
 } from './waffo-pancake-api'
+import {
+  WAFFO_PANCAKE_MAX_UNIT_PRICE,
+  WAFFO_PANCAKE_PREVIEW_TOP_UP_AMOUNT,
+  getWaffoPancakeUnitPricePreview,
+} from './waffo-pancake-unit-price'
 
 export type WaffoPancakeSettingsValues = {
   WaffoPancakeMerchantID: string
   WaffoPancakePrivateKey: string
   WaffoPancakeReturnURL: string
+  WaffoPancakeUnitPrice: number
 }
 
 export interface WaffoPancakeBinding {
@@ -58,6 +66,7 @@ interface Props {
   selectedBinding: WaffoPancakeBinding
   savedBinding: WaffoPancakeBinding
   onSelectedBindingChange: (value: SetStateAction<WaffoPancakeBinding>) => void
+  unitPriceError?: string
 }
 
 const PANCAKE_DASHBOARD_URL = 'https://pancake.waffo.ai/merchant/dashboard'
@@ -72,8 +81,12 @@ export function WaffoPancakeSettingsSection({
   selectedBinding,
   savedBinding,
   onSelectedBindingChange,
+  unitPriceError,
 }: Props) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const unitPrice = values.WaffoPancakeUnitPrice
+  const unitPricePreview = getWaffoPancakeUnitPricePreview(unitPrice)
 
   const [phase, setPhase] = React.useState<'idle' | 'verifying'>('idle')
   const [catalog, setCatalog] = React.useState<CatalogStore[]>([])
@@ -447,6 +460,59 @@ export function WaffoPancakeSettingsSection({
               'The environment (test vs production) is decided by the key you paste here — use the Test key while integrating, then swap to the Production key when going live.'
             )}
           </p>
+        </div>
+
+        <div className='grid gap-1.5 lg:col-span-2'>
+          <Label htmlFor='waffo-pancake-unit-price'>
+            {t('Waffo Pancake unit price (USD per ¥1)')}
+          </Label>
+          <Input
+            id='waffo-pancake-unit-price'
+            type='number'
+            step='any'
+            min={0}
+            max={WAFFO_PANCAKE_MAX_UNIT_PRICE}
+            className='max-w-xs'
+            aria-invalid={unitPriceError ? true : undefined}
+            aria-describedby='waffo-pancake-unit-price-help'
+            value={Number.isFinite(unitPrice) ? unitPrice : ''}
+            onChange={(event) => {
+              const next = event.target.valueAsNumber
+              if (Number.isFinite(next)) {
+                onValueChange('WaffoPancakeUnitPrice', next)
+              }
+            }}
+          />
+          <div
+            id='waffo-pancake-unit-price-help'
+            className='text-muted-foreground space-y-0.5 text-xs'
+          >
+            <p>
+              {t(
+                'Base USD amount charged for each ¥1 of site top-up quota. 0.1428571 means 1 USD = 7 CNY.'
+              )}
+            </p>
+            {unitPricePreview ? (
+              <p>
+                {t(
+                  'Preview: 1 USD ≈ {{rate}} CNY; top up ¥{{amount}} → US${{usd}} (excluding discounts, group ratio, taxes and channel FX).',
+                  {
+                    rate: formatNumber(
+                      unitPricePreview.siteUnitsPerUsd,
+                      locale
+                    ),
+                    amount: WAFFO_PANCAKE_PREVIEW_TOP_UP_AMOUNT,
+                    usd: unitPricePreview.exampleUsdAmount,
+                  }
+                )}
+              </p>
+            ) : null}
+          </div>
+          {unitPriceError ? (
+            <p className='text-destructive text-xs' role='alert'>
+              {t(unitPriceError)}
+            </p>
+          ) : null}
         </div>
 
         {/*
