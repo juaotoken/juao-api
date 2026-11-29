@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { Row } from '@tanstack/react-table'
 import {
+  HardDrive,
   Pencil,
   Trash2,
   Power,
@@ -58,6 +59,7 @@ import {
 } from '../constants'
 import { getUserActionMessage } from '../lib'
 import type { User, ManageUserAction } from '../types'
+import { AssetQuotaDialog } from './dialogs/asset-quota-dialog'
 import { UserBindingDialog } from './dialogs/user-binding-dialog'
 import { useUsers } from './users-provider'
 
@@ -73,6 +75,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const [resetTwoFAOpen, setResetTwoFAOpen] = useState(false)
   const [bindingDialogOpen, setBindingDialogOpen] = useState(false)
   const [subscriptionsDialogOpen, setSubscriptionsDialogOpen] = useState(false)
+  const [assetQuotaOpen, setAssetQuotaOpen] = useState(false)
 
   const handleEdit = () => {
     setCurrentRow(user)
@@ -221,6 +224,18 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           </DropdownMenuShortcut>
         </DropdownMenuItem>
 
+        <DropdownMenuItem
+          onSelect={(event) => {
+            event.preventDefault()
+            setAssetQuotaOpen(true)
+          }}
+        >
+          {t('Asset Storage')}
+          <DropdownMenuShortcut>
+            <HardDrive size={16} />
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
+
         <DropdownMenuSeparator />
 
         <DropdownMenuItem
@@ -285,6 +300,12 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         )}
         confirmText={t('Reset 2FA')}
         handleConfirm={handleResetTwoFA}
+      />
+
+      <AssetQuotaDialog
+        open={assetQuotaOpen}
+        onOpenChange={setAssetQuotaOpen}
+        userId={user.id}
       />
 
       <UserBindingDialog

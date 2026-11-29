@@ -111,6 +111,19 @@ func main() {
 	// endpoint inference can read cached route settings on first request.
 	model.GetPricing()
 
+	// 素材库对象存储（未配置 OSS_* 时自动禁用，不阻塞启动）
+	if err := service.InitAssetStorage(service.AssetOSSConfig{
+		Bucket:          os.Getenv("OSS_BUCKET"),
+		Endpoint:        os.Getenv("OSS_ENDPOINT"),
+		Region:          os.Getenv("OSS_REGION"),
+		AccessKeyID:     os.Getenv("OSS_ACCESS_KEY_ID"),
+		AccessKeySecret: os.Getenv("OSS_ACCESS_KEY_SECRET"),
+		PublicBase:      os.Getenv("OSS_PUBLIC_BASE"),
+		UseInternal:     os.Getenv("OSS_USE_INTERNAL") == "true",
+	}); err != nil {
+		common.SysError("初始化素材库对象存储失败: " + err.Error())
+	}
+
 	// 热更新配置
 	go model.SyncOptions(common.SyncFrequency)
 	go controller.SyncTaskPlugins()

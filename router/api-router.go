@@ -41,6 +41,23 @@ func SetApiRouter(router *gin.Engine) {
 			perfMetricsRoute.GET("", controller.GetPerfMetrics)
 		}
 		apiRouter.GET("/rankings", middleware.HeaderNavModuleAuth("rankings"), controller.GetRankings)
+		assetRoute := apiRouter.Group("/assets")
+		assetRoute.Use(middleware.AssetAuth(), middleware.DisableCache())
+		{
+			assetRoute.GET("", controller.ListPlatformAssets)
+			assetRoute.POST("", controller.CreatePlatformAssetsFromURLs)
+			assetRoute.POST("/upload", controller.UploadPlatformAsset)
+			assetRoute.GET("/storage-usage", controller.GetPlatformAssetStorageUsage)
+			assetRoute.GET("/groups", controller.ListPlatformAssetGroups)
+			assetRoute.POST("/groups", middleware.CriticalRateLimit(), controller.CreatePlatformAssetGroup)
+			assetRoute.DELETE("/groups/:logical_group_id", controller.DeletePlatformAssetGroup)
+			assetRoute.POST("/groups/move-to-ungrouped", controller.MovePlatformAssetGroupsToUngrouped)
+			assetRoute.GET("/:logical_id", controller.GetPlatformAsset)
+			assetRoute.PATCH("/:logical_id", controller.UpdatePlatformAsset)
+			assetRoute.DELETE("/:logical_id", controller.DeletePlatformAsset)
+		}
+		apiRouter.GET("/asset-quota", middleware.AdminAuth(), controller.AdminGetAssetQuota)
+		apiRouter.POST("/asset-quota", middleware.AdminAuth(), controller.AdminUpdateAssetQuota)
 		apiRouter.GET("/verification", middleware.EmailVerificationRateLimit(), middleware.TurnstileCheck(), controller.SendEmailVerification)
 		apiRouter.GET("/reset_password", middleware.CriticalRateLimit(), middleware.TurnstileCheck(), controller.SendPasswordResetEmail)
 		apiRouter.POST("/user/reset", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.ResetPassword)

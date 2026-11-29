@@ -281,6 +281,60 @@ func TokenOrUserAuth() func(c *gin.Context) {
 	}
 }
 
+// AssetAuth authenticates the platform asset library endpoints. Unlike
+// TokenAuth it only needs an identity: relay-specific checks (token group
+// usability, model limits) are skipped because asset storage is not a relay
+// route, so a token whose group was retired can still manage its files.
+func AssetAuth() func(c *gin.Context) {
+	return func(c *gin.Context) {
+		raw, ok := authorizationToken(c.GetHeader("Authorization"))
+		if !ok {
+			abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenNotProvided))
+			return
+		}
+		identity, internal, err := service.ParseDashboardAccessToken(raw)
+		if !internal {
+			key := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(raw, "Bearer "), "sk-"))
+			key, _, _ = strings.Cut(key, "-")
+			token, tokenErr := model.ValidateUserToken(key)
+			if tokenErr != nil {
+				if errors.Is(tokenErr, model.ErrDatabase) {
+					common.SysLog("AssetAuth ValidateUserToken database error: " + tokenErr.Error())
+					abortWithOpenAiMessage(c, http.StatusInternalServerError, common.TranslateMessage(c, i18n.MsgDatabaseError))
+					return
+				}
+				abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
+				return
+			}
+			userCache, cacheErr := model.GetUserCache(token.UserId)
+			if cacheErr != nil {
+				common.SysLog(fmt.Sprintf("AssetAuth GetUserCache error for user %d: %v", token.UserId, cacheErr))
+				abortWithOpenAiMessage(c, http.StatusInternalServerError, common.TranslateMessage(c, i18n.MsgDatabaseError))
+				return
+			}
+			if userCache.Status != common.UserStatusEnabled {
+				abortWithOpenAiMessage(c, http.StatusForbidden, common.TranslateMessage(c, i18n.MsgAuthUserBanned))
+				return
+			}
+			c.Set("id", token.UserId)
+			c.Set("token_id", token.Id)
+			c.Next()
+			return
+		}
+		if err != nil {
+			writeDashboardAuthError(c, err)
+			return
+		}
+		_, user, err := service.ValidateLoginSession(identity)
+		if err != nil {
+			writeDashboardAuthError(c, err)
+			return
+		}
+		setDashboardAuthContext(c, user, identity, false)
+		c.Next()
+	}
+}
+
 // TokenAuthReadOnly 宽松版本的令牌认证中间件，用于只读查询接口。
 // 只验证令牌 key 是否存在，不检查令牌状态、过期时间和额度。
 // 即使令牌已过期、已耗尽或已禁用，也允许访问。
