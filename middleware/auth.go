@@ -306,6 +306,20 @@ func AssetAuth() func(c *gin.Context) {
 				abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
 				return
 			}
+			// Honour the token's IP allow-list exactly as relay routes do; a
+			// key restricted to certain addresses must not be usable for the
+			// asset library from anywhere else.
+			if allowIps := token.GetIpLimits(); len(allowIps) > 0 {
+				ip := net.ParseIP(c.ClientIP())
+				if ip == nil {
+					abortWithOpenAiMessage(c, http.StatusForbidden, "无法解析客户端 IP 地址")
+					return
+				}
+				if !common.IsIpInCIDRList(ip, allowIps) {
+					abortWithOpenAiMessage(c, http.StatusForbidden, "您的 IP 不在令牌允许访问的列表中", types.ErrorCodeAccessDenied)
+					return
+				}
+			}
 			userCache, cacheErr := model.GetUserCache(token.UserId)
 			if cacheErr != nil {
 				// A token outliving its user is an authentication failure, not a

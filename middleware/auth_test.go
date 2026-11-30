@@ -334,3 +334,46 @@ func TestApplyWebSocketSubprotocolAuthorizationReadsRepeatedHeaders(t *testing.T
 	assert.True(t, applyWebSocketSubprotocolAuthorization(header))
 	assert.Equal(t, "Bearer sk-later-field", header.Get("Authorization"))
 }
+
+func TestAssetAuthEnforcesTokenIPAllowList(t *testing.T) {
+	setupDashboardAuthMiddlewareTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Token{}))
+	// InitLogDB (no LOG_SQL_DSN) reuses model.DB and initialises the
+	// dialect-specific quoting of the reserved "key" column used by token
+	// lookup; skip its master-only migration.
+	previousMaster := common.IsMasterNode
+	common.IsMasterNode = false
+	t.Cleanup(func() { common.IsMasterNode = previousMaster })
+	require.NoError(t, model.InitLogDB())
+	user := createMiddlewarePATUser(t, "asset-ip-user", "asset-ip-pat")
+	allowIps := "10.1.2.3"
+	token := &model.Token{
+		UserId: user.Id, Key: "assetipallowlistkey0000000000000000000000000000", Status: common.TokenStatusEnabled,
+		Name: "asset-ip", ExpiredTime: -1, UnlimitedQuota: true, AllowIps: &allowIps,
+	}
+	require.NoError(t, model.DB.Create(token).Error)
+
+	cases := []struct {
+		name       string
+		remoteAddr string
+		wantStatus int
+	}{
+		{name: "allowed address passes", remoteAddr: "10.1.2.3:5000", wantStatus: http.StatusOK},
+		{name: "other address is rejected", remoteAddr: "203.0.113.9:5000", wantStatus: http.StatusForbidden},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			recorder := httptest.NewRecorder()
+			engine := gin.New()
+			engine.GET("/api/assets", AssetAuth(), func(c *gin.Context) {
+				c.JSON(http.StatusOK, gin.H{"id": c.GetInt("id")})
+			})
+			request := httptest.NewRequest(http.MethodGet, "/api/assets", nil)
+			request.RemoteAddr = tc.remoteAddr
+			request.Header.Set("Authorization", "Bearer sk-"+token.Key)
+			engine.ServeHTTP(recorder, request)
+			assert.Equal(t, tc.wantStatus, recorder.Code)
+		})
+	}
+}
