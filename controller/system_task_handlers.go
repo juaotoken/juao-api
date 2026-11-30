@@ -22,6 +22,29 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(modelUpdateHandler{})
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
+	service.RegisterSystemTaskHandler(assetRetentionHandler{})
+}
+
+// assetRetentionHandler hourly deletes platform assets past their retention
+// and abandoned upload reservations. It only runs when OSS asset storage is
+// configured; the DB lease keeps multiple masters from running it twice.
+type assetRetentionHandler struct{}
+
+func (assetRetentionHandler) Type() string { return model.SystemTaskTypeAssetRetention }
+
+func (assetRetentionHandler) Enabled() bool { return service.GetAssetStorage() != nil }
+
+func (assetRetentionHandler) Interval() time.Duration { return time.Hour }
+
+func (assetRetentionHandler) NewPayload() any { return nil }
+
+func (assetRetentionHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	summary, err := service.CleanupPlatformAssets(ctx, common.GetTimestamp())
+	if err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, summary, err)
+		return
+	}
+	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
 }
 
 // channelTestHandler runs the scheduled "test all channels" job. Enablement and

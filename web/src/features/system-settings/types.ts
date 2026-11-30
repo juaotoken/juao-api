@@ -375,6 +375,8 @@ export type OperationsSettings = {
   WorkerUrl: string
   WorkerValidKey: string
   WorkerAllowHttpImageRequestEnabled: boolean
+  AssetDefaultQuotaMB: number
+  AssetRetentionDays: number
   LogConsumeEnabled: boolean
   ErrorLogRawRequestEnabled: boolean
   ErrorLogRawRequestBodyLimit: number

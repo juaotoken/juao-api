@@ -29,7 +29,7 @@ import {
 } from '@/components/ui/select'
 
 import type { PlatformAsset, PlatformAssetGroup } from '../api'
-import { ASSET_UNGROUPED } from '../constants'
+import { ASSET_UNGROUPED, getAssetExpiry } from '../constants'
 
 interface AssetRowProps {
   asset: PlatformAsset
@@ -70,6 +70,30 @@ function AssetPreview(props: { asset: PlatformAsset }) {
   )
 }
 
+function AssetExpiryLabel(props: { expiresAt: number }) {
+  const { t } = useTranslation()
+  const expiry = getAssetExpiry(props.expiresAt, Math.floor(Date.now() / 1000))
+  if (expiry.kind === 'never') return null
+  if (expiry.kind === 'today') {
+    return (
+      <p className='text-xs font-medium text-red-600 dark:text-red-400'>
+        {t('Expires today')}
+      </p>
+    )
+  }
+  return (
+    <p
+      className={
+        expiry.days <= 3
+          ? 'text-xs font-medium text-amber-600 dark:text-amber-400'
+          : 'text-muted-foreground text-xs'
+      }
+    >
+      {t('Expires in {{days}} days', { days: expiry.days })}
+    </p>
+  )
+}
+
 export function AssetRow(props: AssetRowProps) {
   const { t } = useTranslation()
 
@@ -85,6 +109,7 @@ export function AssetRow(props: AssetRowProps) {
         <p className='text-muted-foreground truncate text-xs'>
           {props.asset.asset_type} · {props.asset.logical_id}
         </p>
+        <AssetExpiryLabel expiresAt={props.asset.expires_at} />
       </div>
       <div className='flex flex-wrap items-center gap-1'>
         <CopyButton

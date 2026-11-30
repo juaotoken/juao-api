@@ -311,6 +311,19 @@ func UpdateOption(c *gin.Context) {
 			})
 			return
 		}
+	case "AssetRetentionDays", "AssetDefaultQuotaMB":
+		limit := setting.AssetMaxRetentionDays
+		if option.Key == "AssetDefaultQuotaMB" {
+			limit = 1024 * 1024 // 1 TB expressed in MB
+		}
+		value, convErr := strconv.Atoi(strings.TrimSpace(option.Value.(string)))
+		if convErr != nil || value < 0 || value > limit {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"message": fmt.Sprintf("%s 必须是 0 到 %d 之间的整数", option.Key, limit),
+			})
+			return
+		}
 	case "WaffoPancakeUnitPrice":
 		if _, err = setting.ParseWaffoPancakeUnitPrice(option.Value.(string)); err != nil {
 			c.JSON(http.StatusOK, gin.H{

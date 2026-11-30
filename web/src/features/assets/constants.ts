@@ -83,3 +83,19 @@ export function splitUrlLines(text: string): string[] {
 export function resolveAssetObjectUrl(asset: PlatformAsset): string {
   return asset.source_url
 }
+
+export type AssetExpiry =
+  | { kind: 'never' }
+  | { kind: 'today' }
+  | { kind: 'days'; days: number }
+
+// expiresAt / nowSeconds are Unix seconds; 0 means the asset never expires.
+export function getAssetExpiry(
+  expiresAt: number,
+  nowSeconds: number
+): AssetExpiry {
+  if (!expiresAt) return { kind: 'never' }
+  const remaining = expiresAt - nowSeconds
+  if (remaining < 86400) return { kind: 'today' }
+  return { kind: 'days', days: Math.ceil(remaining / 86400) }
+}

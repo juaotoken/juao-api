@@ -160,3 +160,35 @@ func TestUpdateOptionRejectsInvalidWaffoPancakeUnitPrice(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateOptionRejectsInvalidAssetLibrarySettings(t *testing.T) {
+	originalQuota, originalRetention := setting.AssetDefaultQuotaMB, setting.AssetRetentionDays
+	t.Cleanup(func() { setting.AssetDefaultQuotaMB, setting.AssetRetentionDays = originalQuota, originalRetention })
+
+	for _, body := range []string{
+		`{"key":"AssetRetentionDays","value":"-1"}`,
+		`{"key":"AssetRetentionDays","value":"3651"}`,
+		`{"key":"AssetRetentionDays","value":"1.5"}`,
+		`{"key":"AssetRetentionDays","value":"abc"}`,
+		`{"key":"AssetDefaultQuotaMB","value":"-5"}`,
+		`{"key":"AssetDefaultQuotaMB","value":""}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			context, _ := gin.CreateTestContext(response)
+			context.Request = httptest.NewRequest(http.MethodPut, "/api/option/", strings.NewReader(body))
+
+			UpdateOption(context)
+
+			var payload struct {
+				Success bool   `json:"success"`
+				Message string `json:"message"`
+			}
+			require.NoError(t, common.Unmarshal(response.Body.Bytes(), &payload))
+			assert.False(t, payload.Success)
+			assert.NotEmpty(t, payload.Message)
+			assert.Equal(t, originalRetention, setting.AssetRetentionDays)
+			assert.Equal(t, originalQuota, setting.AssetDefaultQuotaMB)
+		})
+	}
+}

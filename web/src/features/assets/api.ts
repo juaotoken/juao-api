@@ -32,6 +32,8 @@ export interface PlatformAsset {
   content_type: string
   created_at: number
   updated_at: number
+  // Unix seconds the asset is removed by retention; 0 = kept forever.
+  expires_at: number
 }
 
 export interface PlatformAssetGroup {
@@ -51,6 +53,8 @@ export interface StorageUsage {
   used_bytes: number
   quota_bytes: number
   enabled: boolean
+  // Days assets are kept after upload; 0 = forever.
+  retention_days: number
 }
 
 interface ServerBody<T> {

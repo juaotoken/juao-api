@@ -25,6 +25,7 @@ import { PerformanceSection } from '../maintenance/performance-section'
 import { UpdateCheckerSection } from '../maintenance/update-checker-section'
 import type { OperationsSettings } from '../types'
 import { createSectionRegistry } from '../utils/section-registry'
+import { AssetLibrarySettingsSection } from './asset-library-settings-section'
 
 const OPERATIONS_SECTIONS = [
   {
@@ -88,6 +89,18 @@ const OPERATIONS_SECTIONS = [
           WorkerValidKey: settings.WorkerValidKey,
           WorkerAllowHttpImageRequestEnabled:
             settings.WorkerAllowHttpImageRequestEnabled,
+        }}
+      />
+    ),
+  },
+  {
+    id: 'asset-library',
+    titleKey: 'Asset Library',
+    build: (settings: OperationsSettings) => (
+      <AssetLibrarySettingsSection
+        defaultValues={{
+          AssetDefaultQuotaMB: settings.AssetDefaultQuotaMB ?? 100,
+          AssetRetentionDays: settings.AssetRetentionDays ?? 0,
         }}
       />
     ),

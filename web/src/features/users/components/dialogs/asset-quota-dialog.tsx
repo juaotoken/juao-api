@@ -24,25 +24,35 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { formatAssetBytes } from '@/features/assets/constants'
 import { api } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 
-interface AssetQuotaState {
+export interface AssetSettingsState {
   quota_bytes: number
   used_bytes: number
   overridden: boolean
   default_quota_bytes: number
+  retention_days: number
+  retention_overridden: boolean
+  default_retention_days: number
 }
 
-interface AssetQuotaResponse {
+interface AssetSettingsResponse {
   success: boolean
   message?: string
-  data: AssetQuotaState
+  data: AssetSettingsState
 }
 
+type ResetTarget = 'quota' | 'retention'
+
 const MEGABYTE = 1024 * 1024
+
+function isNonNegativeInteger(value: string): boolean {
+  return /^\d+$/.test(value.trim())
+}
 
 interface AssetQuotaDialogProps {
   userId: number
@@ -52,11 +62,18 @@ interface AssetQuotaDialogProps {
 
 export function AssetQuotaDialog(props: AssetQuotaDialogProps) {
   const { t } = useTranslation()
-  const [state, setState] = useState<AssetQuotaState | null>(null)
-  const [value, setValue] = useState('')
+  const [state, setState] = useState<AssetSettingsState | null>(null)
+  const [quotaValue, setQuotaValue] = useState('')
+  const [retentionValue, setRetentionValue] = useState('')
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [confirmReset, setConfirmReset] = useState(false)
+  const [resetTarget, setResetTarget] = useState<ResetTarget | null>(null)
+
+  const applyState = (next: AssetSettingsState) => {
+    setState(next)
+    setQuotaValue(String(Math.round(next.quota_bytes / MEGABYTE)))
+    setRetentionValue(String(next.retention_days))
+  }
 
   useEffect(() => {
     if (!props.open) {
@@ -66,12 +83,11 @@ export function AssetQuotaDialog(props: AssetQuotaDialogProps) {
     let cancelled = false
     setLoading(true)
     void api
-      .get<AssetQuotaResponse>(`/api/asset-quota?user_id=${props.userId}`)
+      .get<AssetSettingsResponse>(`/api/asset-quota?user_id=${props.userId}`)
       .then((res) => {
         if (cancelled) return
         if (res.data.success) {
-          setState(res.data.data)
-          setValue(String(Math.round(res.data.data.quota_bytes / MEGABYTE)))
+          applyState(res.data.data)
         } else {
           handleServerError(res.data, t('Failed to read asset quota'))
         }
@@ -87,21 +103,20 @@ export function AssetQuotaDialog(props: AssetQuotaDialogProps) {
     }
   }, [props.open, props.userId, t])
 
-  const submit = (quotaMB: number | null) => {
+  const send = (body: Record<string, unknown>, closeOnSuccess: boolean) => {
     setSaving(true)
     void api
-      .post<AssetQuotaResponse>('/api/asset-quota', {
+      .post<AssetSettingsResponse>('/api/asset-quota', {
         user_id: props.userId,
-        quota_mb: quotaMB ?? 0,
-        reset_default: quotaMB === null,
+        ...body,
       })
       .then((res) => {
-        if (res.data.success) {
-          setState(res.data.data)
-          props.onOpenChange(false)
-        } else {
+        if (!res.data.success) {
           handleServerError(res.data, t('Failed to save asset quota'))
+          return
         }
+        applyState(res.data.data)
+        if (closeOnSuccess) props.onOpenChange(false)
       })
       .catch((error) =>
         handleServerError(error, t('Failed to save asset quota'))
@@ -109,18 +124,38 @@ export function AssetQuotaDialog(props: AssetQuotaDialogProps) {
       .finally(() => setSaving(false))
   }
 
-  const parsedMB = Number(value)
-  const invalid =
-    value.trim() === '' || !Number.isFinite(parsedMB) || parsedMB < 0
+  const quotaValid = isNonNegativeInteger(quotaValue)
+  const retentionValid = isNonNegativeInteger(retentionValue)
+
+  const save = () => {
+    if (!state) return
+    const body: Record<string, unknown> = {}
+    const quotaMB = Number(quotaValue)
+    if (quotaMB !== Math.round(state.quota_bytes / MEGABYTE)) {
+      body.quota_mb = quotaMB
+    }
+    const retentionDays = Number(retentionValue)
+    if (retentionDays !== state.retention_days) {
+      body.retention_days = retentionDays
+    }
+    if (Object.keys(body).length === 0) {
+      props.onOpenChange(false)
+      return
+    }
+    send(body, true)
+  }
+
+  const describeRetention = (days: number) =>
+    days > 0 ? t('{{days}} days', { days }) : t('Keep forever')
 
   return (
     <>
       <Dialog
         open={props.open}
         onOpenChange={props.onOpenChange}
-        title={t('Asset storage quota')}
+        title={t('Asset library settings')}
         description={t(
-          'Storage space this user may use for uploaded assets. The platform default applies until an override is saved.'
+          'Per-user overrides for storage quota and retention. Without an override the platform default applies.'
         )}
         footer={
           <div className='flex justify-end gap-2'>
@@ -132,15 +167,8 @@ export function AssetQuotaDialog(props: AssetQuotaDialogProps) {
               {t('Cancel')}
             </Button>
             <Button
-              variant='outline'
-              onClick={() => setConfirmReset(true)}
-              disabled={saving || !state?.overridden}
-            >
-              {t('Reset to default')}
-            </Button>
-            <Button
-              onClick={() => submit(parsedMB)}
-              disabled={saving || loading || invalid}
+              onClick={save}
+              disabled={saving || loading || !quotaValid || !retentionValid}
             >
               {saving ? <Loader2 className='size-4 animate-spin' /> : null}
               {t('Save')}
@@ -148,52 +176,115 @@ export function AssetQuotaDialog(props: AssetQuotaDialogProps) {
           </div>
         }
       >
-        {loading ? (
+        {loading || !state ? (
           <div className='flex justify-center py-6'>
             <Spinner className='size-5' />
           </div>
         ) : (
-          <div className='space-y-3'>
-            <div className='text-muted-foreground text-xs'>
-              {state
-                ? t('Used {{used}} of {{quota}}', {
-                    used: formatAssetBytes(state.used_bytes),
-                    quota: formatAssetBytes(state.quota_bytes),
-                  })
-                : null}
-              {state && !state.overridden
-                ? ` · ${t('Using platform default ({{quota}})', {
-                    quota: formatAssetBytes(state.default_quota_bytes),
-                  })}`
-                : null}
-            </div>
-            <div className='flex items-center gap-2'>
+          <div className='space-y-5'>
+            <section className='space-y-2'>
+              <div className='flex items-center justify-between gap-2'>
+                <Label htmlFor='asset-quota-mb'>
+                  {t('Storage quota (MB)')}
+                </Label>
+                <Button
+                  size='xs'
+                  variant='ghost'
+                  disabled={saving || !state.overridden}
+                  onClick={() => setResetTarget('quota')}
+                >
+                  {t('Reset to default')}
+                </Button>
+              </div>
               <Input
+                id='asset-quota-mb'
                 type='number'
                 min={0}
-                value={value}
-                onChange={(event) => setValue(event.target.value)}
-                aria-label={t('Quota (MB)')}
+                step={1}
+                value={quotaValue}
+                aria-invalid={quotaValid ? undefined : true}
+                onChange={(event) => setQuotaValue(event.target.value)}
                 className='max-w-40'
               />
-              <span className='text-muted-foreground text-sm'>MB</span>
-            </div>
+              <p className='text-muted-foreground text-xs'>
+                {t('Used {{used}} of {{quota}}', {
+                  used: formatAssetBytes(state.used_bytes),
+                  quota: formatAssetBytes(state.quota_bytes),
+                })}
+                {state.overridden
+                  ? ''
+                  : ` · ${t('Using platform default ({{quota}})', {
+                      quota: formatAssetBytes(state.default_quota_bytes),
+                    })}`}
+              </p>
+            </section>
+
+            <section className='space-y-2'>
+              <div className='flex items-center justify-between gap-2'>
+                <Label htmlFor='asset-retention-days'>
+                  {t('Retention (days)')}
+                </Label>
+                <Button
+                  size='xs'
+                  variant='ghost'
+                  disabled={saving || !state.retention_overridden}
+                  onClick={() => setResetTarget('retention')}
+                >
+                  {t('Reset to default')}
+                </Button>
+              </div>
+              <Input
+                id='asset-retention-days'
+                type='number'
+                min={0}
+                step={1}
+                value={retentionValue}
+                aria-invalid={retentionValid ? undefined : true}
+                onChange={(event) => setRetentionValue(event.target.value)}
+                className='max-w-40'
+              />
+              <p className='text-muted-foreground text-xs'>
+                {t(
+                  'Counted from upload time; 0 keeps assets forever. Currently: {{value}}',
+                  { value: describeRetention(state.retention_days) }
+                )}
+                {state.retention_overridden
+                  ? ''
+                  : ` · ${t('Using platform default ({{value}})', {
+                      value: describeRetention(state.default_retention_days),
+                    })}`}
+              </p>
+            </section>
           </div>
         )}
       </Dialog>
 
       <ConfirmDialog
-        open={confirmReset}
-        onOpenChange={setConfirmReset}
+        open={resetTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setResetTarget(null)
+        }}
         title={t('Reset to platform default?')}
-        desc={t(
-          'The user will get the platform default asset storage quota again.'
-        )}
+        desc={
+          resetTarget === 'retention'
+            ? t(
+                'The user will follow the platform default asset retention again.'
+              )
+            : t(
+                'The user will get the platform default asset storage quota again.'
+              )
+        }
         confirmText={t('Reset')}
         isLoading={saving}
         handleConfirm={() => {
-          setConfirmReset(false)
-          submit(null)
+          const target = resetTarget
+          setResetTarget(null)
+          send(
+            target === 'retention'
+              ? { reset_retention: true }
+              : { reset_default: true },
+            false
+          )
         }}
       />
     </>

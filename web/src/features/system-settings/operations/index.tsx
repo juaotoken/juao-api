@@ -42,6 +42,8 @@ const defaultOperationsSettings: OperationsSettings = {
   SMTPForceAuthLogin: false,
   WorkerUrl: '',
   WorkerValidKey: '',
+  AssetDefaultQuotaMB: 100,
+  AssetRetentionDays: 0,
   WorkerAllowHttpImageRequestEnabled: false,
   LogConsumeEnabled: false,
   ErrorLogRawRequestEnabled: true,

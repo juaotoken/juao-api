@@ -51,11 +51,19 @@ type PlatformAssetGroup struct {
 	UpdatedAt      int64  `json:"updated_at" gorm:"bigint"`
 }
 
-// UserAssetQuota overrides setting.AssetDefaultQuotaMB for one user.
-type UserAssetQuota struct {
-	UserID     int   `json:"user_id" gorm:"primaryKey;autoIncrement:false"`
-	QuotaBytes int64 `json:"quota_bytes" gorm:"bigint"`
-	UpdatedAt  int64 `json:"updated_at" gorm:"bigint"`
+// UserAssetSetting holds per-user overrides of the asset library defaults. A
+// nil field follows the platform default (setting.AssetDefaultQuotaMB /
+// setting.AssetRetentionDays); the row is removed once both are nil. The
+// table keeps its original name from when it only stored the quota.
+type UserAssetSetting struct {
+	UserID        int    `json:"user_id" gorm:"primaryKey;autoIncrement:false"`
+	QuotaBytes    *int64 `json:"quota_bytes" gorm:"bigint"`
+	RetentionDays *int   `json:"retention_days"`
+	UpdatedAt     int64  `json:"updated_at" gorm:"bigint"`
+}
+
+func (UserAssetSetting) TableName() string {
+	return "user_asset_quota"
 }
 
 type PlatformAssetGroupSummary struct {
@@ -75,34 +83,117 @@ func PlatformAssetDefaultQuotaBytes() int64 {
 	return int64(max(setting.AssetDefaultQuotaMB, 0)) * 1024 * 1024
 }
 
+func getUserAssetSetting(userID int) (*UserAssetSetting, error) {
+	var userSetting UserAssetSetting
+	if err := DB.Where("user_id = ?", userID).Limit(1).Find(&userSetting).Error; err != nil {
+		return nil, err
+	}
+	if userSetting.UserID == 0 {
+		return nil, nil
+	}
+	return &userSetting, nil
+}
+
+// setUserAssetSettingField writes (value != nil) or clears (value == nil) one
+// override column, deleting the row when no override is left.
+func setUserAssetSettingField(userID int, column string, value any) error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		now := common.GetTimestamp()
+		result := tx.Model(&UserAssetSetting{}).Where("user_id = ?", userID).
+			Updates(map[string]any{column: value, "updated_at": now})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			if value == nil {
+				return nil
+			}
+			row := map[string]any{"user_id": userID, column: value, "updated_at": now}
+			return tx.Model(&UserAssetSetting{}).Create(row).Error
+		}
+		return tx.Where("user_id = ? AND quota_bytes IS NULL AND retention_days IS NULL", userID).
+			Delete(&UserAssetSetting{}).Error
+	})
+}
+
 // GetUserAssetQuotaBytes returns the user's storage quota and whether it is a
 // per-user override rather than the platform default.
 func GetUserAssetQuotaBytes(userID int) (int64, bool, error) {
-	var quota UserAssetQuota
-	err := DB.Where("user_id = ?", userID).Limit(1).Find(&quota).Error
+	userSetting, err := getUserAssetSetting(userID)
 	if err != nil {
 		return 0, false, err
 	}
-	if quota.UserID == 0 {
+	if userSetting == nil || userSetting.QuotaBytes == nil {
 		return PlatformAssetDefaultQuotaBytes(), false, nil
 	}
-	return quota.QuotaBytes, true, nil
+	return *userSetting.QuotaBytes, true, nil
 }
 
 // SetUserAssetQuotaBytes stores a per-user override; a negative value resets
 // the user to the platform default.
 func SetUserAssetQuotaBytes(userID int, quotaBytes int64) error {
 	if quotaBytes < 0 {
-		return DB.Where("user_id = ?", userID).Delete(&UserAssetQuota{}).Error
+		return setUserAssetSettingField(userID, "quota_bytes", nil)
 	}
-	return DB.Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(&UserAssetQuota{}).Where("user_id = ?", userID).
-			Updates(map[string]any{"quota_bytes": quotaBytes, "updated_at": common.GetTimestamp()})
-		if result.Error != nil || result.RowsAffected > 0 {
-			return result.Error
-		}
-		return tx.Create(&UserAssetQuota{UserID: userID, QuotaBytes: quotaBytes, UpdatedAt: common.GetTimestamp()}).Error
-	})
+	return setUserAssetSettingField(userID, "quota_bytes", quotaBytes)
+}
+
+// GetUserAssetRetentionDays returns how many days the user's assets are kept
+// (0 = forever) and whether that is a per-user override.
+func GetUserAssetRetentionDays(userID int) (int, bool, error) {
+	userSetting, err := getUserAssetSetting(userID)
+	if err != nil {
+		return 0, false, err
+	}
+	if userSetting == nil || userSetting.RetentionDays == nil {
+		return max(setting.AssetRetentionDays, 0), false, nil
+	}
+	return *userSetting.RetentionDays, true, nil
+}
+
+// SetUserAssetRetentionDays stores a per-user override (0 = keep forever); a
+// negative value resets the user to the platform default.
+func SetUserAssetRetentionDays(userID int, days int) error {
+	if days < 0 {
+		return setUserAssetSettingField(userID, "retention_days", nil)
+	}
+	return setUserAssetSettingField(userID, "retention_days", days)
+}
+
+// PlatformAssetExpiresAt is the Unix time an asset uploaded at createdAt is
+// removed under a retention of days; 0 means it never expires.
+func PlatformAssetExpiresAt(createdAt int64, days int) int64 {
+	if days <= 0 {
+		return 0
+	}
+	return createdAt + int64(days)*86400
+}
+
+// ListExpiredPlatformAssets returns active assets whose effective retention
+// (per-user override, else globalDays) has elapsed at now, in id order after
+// afterID. A retention of 0 never expires.
+func ListExpiredPlatformAssets(now int64, globalDays int, afterID int64, limit int) ([]*PlatformAsset, error) {
+	globalDays = max(globalDays, 0)
+	assets := make([]*PlatformAsset, 0, limit)
+	err := DB.Table("platform_assets AS a").
+		Select("a.*").
+		Joins("LEFT JOIN user_asset_quota AS s ON s.user_id = a.user_id").
+		Where("a.status = ? AND a.id > ?", PlatformAssetStatusActive, afterID).
+		Where("COALESCE(s.retention_days, ?) > 0", globalDays).
+		Where("a.created_at + COALESCE(s.retention_days, ?) * 86400 <= ?", globalDays, now).
+		Order("a.id").
+		Limit(limit).
+		Find(&assets).Error
+	return assets, err
+}
+
+// ListStalePlatformAssetUploads returns reservations left in Uploading state
+// before cutoff (e.g. the process died mid-upload); they still hold quota.
+func ListStalePlatformAssetUploads(cutoff int64, afterID int64, limit int) ([]*PlatformAsset, error) {
+	assets := make([]*PlatformAsset, 0, limit)
+	err := DB.Where("status = ? AND created_at < ? AND id > ?", PlatformAssetStatusUploading, cutoff, afterID).
+		Order("id").Limit(limit).Find(&assets).Error
+	return assets, err
 }
 
 func GetUserAssetUsedBytes(userID int) (int64, error) {

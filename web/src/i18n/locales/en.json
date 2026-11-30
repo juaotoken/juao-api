@@ -6899,6 +6899,27 @@
     "Reset to platform default?": "Reset to platform default?",
     "The user will get the platform default asset storage quota again.": "The user will get the platform default asset storage quota again.",
     "Failed to read asset quota": "Failed to read asset quota",
-    "Failed to save asset quota": "Failed to save asset quota"
+    "Failed to save asset quota": "Failed to save asset quota",
+    "Asset retention cleanup": "Asset retention cleanup",
+    "Save asset library settings": "Save asset library settings",
+    "Default storage quota (MB)": "Default storage quota (MB)",
+    "Applies to users without a per-user quota. Set individual users from the user list.": "Applies to users without a per-user quota. Set individual users from the user list.",
+    "Default retention (days)": "Default retention (days)",
+    "Assets are deleted this many days after upload; 0 keeps them forever. Applies to users without a per-user retention. Cleanup runs hourly.": "Assets are deleted this many days after upload; 0 keeps them forever. Applies to users without a per-user retention. Cleanup runs hourly.",
+    "Enter a whole number": "Enter a whole number",
+    "Value is too large": "Value is too large",
+    "Asset library settings": "Asset library settings",
+    "Per-user overrides for storage quota and retention. Without an override the platform default applies.": "Per-user overrides for storage quota and retention. Without an override the platform default applies.",
+    "Storage quota (MB)": "Storage quota (MB)",
+    "Retention (days)": "Retention (days)",
+    "{{days}} days": "{{days}} days",
+    "Keep forever": "Keep forever",
+    "Counted from upload time; 0 keeps assets forever. Currently: {{value}}": "Counted from upload time; 0 keeps assets forever. Currently: {{value}}",
+    "Using platform default ({{value}})": "Using platform default ({{value}})",
+    "The user will follow the platform default asset retention again.": "The user will follow the platform default asset retention again.",
+    "Expires today": "Expires today",
+    "Expires in {{days}} days": "Expires in {{days}} days",
+    "Assets are kept for {{days}} days after upload and then deleted automatically.": "Assets are kept for {{days}} days after upload and then deleted automatically.",
+    "Assets are kept until you delete them.": "Assets are kept until you delete them."
   }
 }

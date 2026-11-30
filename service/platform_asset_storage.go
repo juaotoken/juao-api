@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -29,7 +30,11 @@ const (
 // library. A nil *AssetOSS means asset storage is not configured.
 type AssetStorage interface {
 	Put(ctx context.Context, key string, body io.Reader, size int64, contentType string) error
-	Delete(ctx context.Context, key string) error
+	// DeletePrefix permanently removes every object version and delete
+	// marker under prefix. The bucket has versioning enabled, so a plain
+	// delete would only hide the file while its old version stays billed
+	// and anonymously downloadable by version id.
+	DeletePrefix(ctx context.Context, prefix string) error
 	PublicURL(key string) string
 }
 
@@ -105,9 +110,38 @@ func (s *ossAssetStorage) Put(ctx context.Context, key string, body io.Reader, s
 	return err
 }
 
-func (s *ossAssetStorage) Delete(ctx context.Context, key string) error {
-	_, err := s.client.DeleteObject(ctx, &oss.DeleteObjectRequest{Bucket: oss.Ptr(s.bucket), Key: oss.Ptr(key)})
-	return err
+func (s *ossAssetStorage) DeletePrefix(ctx context.Context, prefix string) error {
+	paginator := s.client.NewListObjectVersionsPaginator(&oss.ListObjectVersionsRequest{
+		Bucket: oss.Ptr(s.bucket),
+		Prefix: oss.Ptr(prefix),
+	})
+	for paginator.HasNext() {
+		page, err := paginator.NextPage(ctx)
+		if err != nil {
+			return fmt.Errorf("list object versions under %s: %w", prefix, err)
+		}
+		type objectVersion struct{ key, versionID *string }
+		versions := make([]objectVersion, 0, len(page.ObjectVersions)+len(page.ObjectDeleteMarkers))
+		for _, version := range page.ObjectVersions {
+			versions = append(versions, objectVersion{version.Key, version.VersionId})
+		}
+		for _, marker := range page.ObjectDeleteMarkers {
+			versions = append(versions, objectVersion{marker.Key, marker.VersionId})
+		}
+		for _, version := range versions {
+			if version.key == nil || !strings.HasPrefix(*version.key, prefix) {
+				continue
+			}
+			request := &oss.DeleteObjectRequest{Bucket: oss.Ptr(s.bucket), Key: version.key}
+			if version.versionID != nil && *version.versionID != "" {
+				request.VersionId = version.versionID
+			}
+			if _, err := s.client.DeleteObject(ctx, request); err != nil {
+				return fmt.Errorf("delete %s: %w", *version.key, err)
+			}
+		}
+	}
+	return nil
 }
 
 func (s *ossAssetStorage) PublicURL(key string) string {
@@ -153,15 +187,30 @@ func StoreAssetBytes(ctx context.Context, userID int, logicalID, fileName, conte
 	return storage.PublicURL(key), nil
 }
 
-func DeleteAssetObject(ctx context.Context, objectKey string) error {
+var platformAssetLogicalIDPattern = regexp.MustCompile(`^pa_[0-9a-f]{24}$`)
+
+// assetObjectPrefix is the OSS directory holding exactly one asset. The id is
+// validated strictly so a malformed value can never widen a prefix delete to
+// another asset or user.
+func assetObjectPrefix(userID int, logicalID string) (string, error) {
+	if userID <= 0 || !platformAssetLogicalIDPattern.MatchString(logicalID) {
+		return "", fmt.Errorf("refusing to build asset prefix for user %d id %q", userID, logicalID)
+	}
+	return fmt.Sprintf("%s%d/%s/", assetOSSPrefix, userID, logicalID), nil
+}
+
+// DeletePlatformAssetFiles permanently removes every stored version of one
+// asset from OSS.
+func DeletePlatformAssetFiles(ctx context.Context, userID int, logicalID string) error {
 	storage := GetAssetStorage()
 	if storage == nil {
 		return ErrAssetStorageDisabled
 	}
-	if objectKey == "" {
-		return nil
+	prefix, err := assetObjectPrefix(userID, logicalID)
+	if err != nil {
+		return err
 	}
-	return storage.Delete(ctx, objectKey)
+	return storage.DeletePrefix(ctx, prefix)
 }
 
 // assetURLProtection is the SSRF policy for user-supplied asset URLs. It is

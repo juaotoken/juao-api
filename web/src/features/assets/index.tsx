@@ -86,6 +86,7 @@ export function AssetLibrary() {
 
   const usedBytes = storage.data?.used_bytes ?? 0
   const quotaBytes = storage.data?.quota_bytes ?? 0
+  const retentionDays = storage.data?.retention_days ?? 0
   const remainingBytes = Math.max(quotaBytes - usedBytes, 0)
   const usedPercent =
     quotaBytes > 0 ? Math.min(100, (usedBytes / quotaBytes) * 100) : 0
@@ -228,6 +229,14 @@ export function AssetLibrary() {
                     {formatAssetBytes(quotaBytes)}
                   </span>
                 </div>
+                <p className='text-muted-foreground text-xs'>
+                  {retentionDays > 0
+                    ? t(
+                        'Assets are kept for {{days}} days after upload and then deleted automatically.',
+                        { days: retentionDays }
+                      )
+                    : t('Assets are kept until you delete them.')}
+                </p>
                 <Progress value={usedPercent}>
                   <ProgressTrack />
                 </Progress>

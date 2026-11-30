@@ -356,7 +356,7 @@ func migrateDB() error {
 		&VolcAssetGroup{},
 		&PlatformAsset{},
 		&PlatformAssetGroup{},
-		&UserAssetQuota{},
+		&UserAssetSetting{},
 		&Model{},
 		&Vendor{},
 		&PrefillGroup{},

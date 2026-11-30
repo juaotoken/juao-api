@@ -2,13 +2,16 @@ package controller
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -60,8 +63,20 @@ func parsePlatformAssetPage(c *gin.Context) (int, int) {
 	return page, pageSize
 }
 
-func platformAssetJSON(asset *model.PlatformAsset) gin.H {
+// userAssetRetentionDays is display-only (the cleanup task recomputes it), so
+// a lookup failure degrades to "never expires" instead of failing the request.
+func userAssetRetentionDays(userID int) int {
+	days, _, err := model.GetUserAssetRetentionDays(userID)
+	if err != nil {
+		common.SysLog(fmt.Sprintf("read asset retention for user %d failed: %v", userID, err))
+		return 0
+	}
+	return days
+}
+
+func platformAssetJSON(asset *model.PlatformAsset, retentionDays int) gin.H {
 	return gin.H{
+		"expires_at":       model.PlatformAssetExpiresAt(asset.CreatedAt, retentionDays),
 		"logical_id":       asset.LogicalID,
 		"logical_group_id": asset.LogicalGroupID,
 		"name":             asset.Name,
@@ -191,7 +206,7 @@ func UploadPlatformAsset(c *gin.Context) {
 		return
 	}
 	if err = model.ActivatePlatformAsset(asset.ID, key, contentType, storage.PublicURL(key)); err != nil {
-		_ = service.DeleteAssetObject(c.Request.Context(), key)
+		_ = service.DeletePlatformAssetFiles(c.Request.Context(), userID, asset.LogicalID)
 		_ = model.DeletePlatformAssetByID(asset.ID)
 		platformAssetError(c, http.StatusInternalServerError, "保存素材记录失败")
 		return
@@ -200,7 +215,7 @@ func UploadPlatformAsset(c *gin.Context) {
 	asset.ObjectKey = key
 	asset.ContentType = contentType
 	asset.SourceURL = storage.PublicURL(key)
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "素材上传成功", "data": platformAssetJSON(asset)})
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "素材上传成功", "data": platformAssetJSON(asset, userAssetRetentionDays(userID))})
 }
 
 type createPlatformAssetRequest struct {
@@ -242,6 +257,7 @@ func CreatePlatformAssetsFromURLs(c *gin.Context) {
 		return
 	}
 
+	retentionDays := userAssetRetentionDays(userID)
 	created := make([]gin.H, 0, len(urls))
 	failed := make([]gin.H, 0)
 	for _, rawURL := range urls {
@@ -313,14 +329,14 @@ func CreatePlatformAssetsFromURLs(c *gin.Context) {
 		asset.ObjectKey = service.AssetObjectKey(userID, asset.LogicalID, fileName)
 		asset.SourceURL = storedURL
 		if err = model.ActivatePlatformAsset(asset.ID, asset.ObjectKey, contentType, storedURL); err != nil {
-			_ = service.DeleteAssetObject(c.Request.Context(), asset.ObjectKey)
+			_ = service.DeletePlatformAssetFiles(c.Request.Context(), userID, asset.LogicalID)
 			_ = model.DeletePlatformAssetByID(asset.ID)
 			failed = append(failed, gin.H{"source_url": rawURL, "error": "保存素材记录失败"})
 			continue
 		}
 		asset.Status = model.PlatformAssetStatusActive
 		asset.ContentType = contentType
-		created = append(created, platformAssetJSON(asset))
+		created = append(created, platformAssetJSON(asset, retentionDays))
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": len(created) > 0,
@@ -351,9 +367,10 @@ func ListPlatformAssets(c *gin.Context) {
 		platformAssetError(c, http.StatusInternalServerError, "读取素材组失败")
 		return
 	}
+	retentionDays := userAssetRetentionDays(userID)
 	items := make([]gin.H, 0, len(assets))
 	for _, asset := range assets {
-		item := platformAssetJSON(asset)
+		item := platformAssetJSON(asset, retentionDays)
 		item["group_name"] = names[asset.LogicalGroupID]
 		items = append(items, item)
 	}
@@ -365,7 +382,7 @@ func GetPlatformAsset(c *gin.Context) {
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": platformAssetJSON(asset)})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": platformAssetJSON(asset, userAssetRetentionDays(asset.UserID))})
 }
 
 func ownedPlatformAssetOrAbort(c *gin.Context) (*model.PlatformAsset, bool) {
@@ -424,7 +441,7 @@ func UpdatePlatformAsset(c *gin.Context) {
 		platformAssetError(c, http.StatusInternalServerError, "读取素材失败")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "message": "素材已更新", "data": platformAssetJSON(asset)})
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "素材已更新", "data": platformAssetJSON(asset, userAssetRetentionDays(asset.UserID))})
 }
 
 func DeletePlatformAsset(c *gin.Context) {
@@ -432,13 +449,18 @@ func DeletePlatformAsset(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// Remove every stored version first: deleting only the row would leave a
+	// public, still-billed file the user believes is gone. On failure the
+	// record stays so the user (or the cleanup task) can retry.
+	if err := service.DeletePlatformAssetFiles(c.Request.Context(), asset.UserID, asset.LogicalID); err != nil {
+		logger.LogError(c.Request.Context(), fmt.Sprintf("delete asset files %s failed: %v", asset.LogicalID, err))
+		platformAssetError(c, http.StatusBadGateway, "删除存储文件失败，请稍后重试")
+		return
+	}
 	if err := model.DeletePlatformAssetByID(asset.ID); err != nil {
 		platformAssetError(c, http.StatusInternalServerError, "删除素材失败")
 		return
 	}
-	// The row is the source of truth for quota accounting; a failed object
-	// delete only leaves an orphaned blob, not an inconsistent library.
-	_ = service.DeleteAssetObject(c.Request.Context(), asset.ObjectKey)
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "素材已删除"})
 }
 
@@ -454,11 +476,18 @@ func GetPlatformAssetStorageUsage(c *gin.Context) {
 		platformAssetError(c, http.StatusInternalServerError, "读取存储用量失败")
 		return
 	}
+	retentionDays, retentionOverridden, err := model.GetUserAssetRetentionDays(userID)
+	if err != nil {
+		platformAssetError(c, http.StatusInternalServerError, "读取保存期限失败")
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
-		"used_bytes":  usedBytes,
-		"quota_bytes": quotaBytes,
-		"enabled":     service.GetAssetStorage() != nil,
-		"overridden":  overridden,
+		"used_bytes":           usedBytes,
+		"quota_bytes":          quotaBytes,
+		"enabled":              service.GetAssetStorage() != nil,
+		"overridden":           overridden,
+		"retention_days":       retentionDays,
+		"retention_overridden": retentionOverridden,
 	}})
 }
 
@@ -554,53 +583,26 @@ func MovePlatformAssetGroupsToUngrouped(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "素材已移入未分组", "data": gin.H{"moved": moved}})
 }
 
+// adminAssetQuotaRequest updates a user's asset library overrides. Each
+// setting is optional and independent: omit a field to leave it unchanged,
+// set its reset flag to fall back to the platform default.
 type adminAssetQuotaRequest struct {
-	UserID       int   `json:"user_id"`
-	QuotaMB      int64 `json:"quota_mb"`
-	ResetDefault bool  `json:"reset_default"`
+	UserID         int    `json:"user_id"`
+	QuotaMB        *int64 `json:"quota_mb"`
+	ResetDefault   bool   `json:"reset_default"`
+	RetentionDays  *int   `json:"retention_days"`
+	ResetRetention bool   `json:"reset_retention"`
 }
 
-// AdminUpdateAssetQuota sets a per-user asset storage quota; reset_default
-// removes the override so the user follows the platform default again.
-func AdminUpdateAssetQuota(c *gin.Context) {
-	var req adminAssetQuotaRequest
-	if err := common.DecodeJson(c.Request.Body, &req); err != nil || req.UserID <= 0 {
-		platformAssetError(c, http.StatusBadRequest, "参数错误")
-		return
-	}
-	if !req.ResetDefault && req.QuotaMB < 0 {
-		platformAssetError(c, http.StatusBadRequest, "配额不能为负数")
-		return
-	}
-	quotaBytes := int64(-1)
-	if !req.ResetDefault {
-		quotaBytes = req.QuotaMB * 1024 * 1024
-	}
-	if err := model.SetUserAssetQuotaBytes(req.UserID, quotaBytes); err != nil {
-		platformAssetError(c, http.StatusInternalServerError, "保存配额失败")
-		return
-	}
-	effective, overridden, err := model.GetUserAssetQuotaBytes(req.UserID)
+func adminAssetSettingsJSON(c *gin.Context, userID int) {
+	quotaBytes, quotaOverridden, err := model.GetUserAssetQuotaBytes(userID)
 	if err != nil {
 		platformAssetError(c, http.StatusInternalServerError, "读取配额失败")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
-		"user_id":     req.UserID,
-		"quota_bytes": effective,
-		"overridden":  overridden,
-	}})
-}
-
-func AdminGetAssetQuota(c *gin.Context) {
-	userID, err := strconv.Atoi(c.Query("user_id"))
-	if err != nil || userID <= 0 {
-		platformAssetError(c, http.StatusBadRequest, "参数错误")
-		return
-	}
-	quotaBytes, overridden, err := model.GetUserAssetQuotaBytes(userID)
+	retentionDays, retentionOverridden, err := model.GetUserAssetRetentionDays(userID)
 	if err != nil {
-		platformAssetError(c, http.StatusInternalServerError, "读取配额失败")
+		platformAssetError(c, http.StatusInternalServerError, "读取保存期限失败")
 		return
 	}
 	usedBytes, err := model.GetUserAssetUsedBytes(userID)
@@ -609,10 +611,64 @@ func AdminGetAssetQuota(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
-		"user_id":             userID,
-		"quota_bytes":         quotaBytes,
-		"used_bytes":          usedBytes,
-		"overridden":          overridden,
-		"default_quota_bytes": model.PlatformAssetDefaultQuotaBytes(),
+		"user_id":                userID,
+		"quota_bytes":            quotaBytes,
+		"used_bytes":             usedBytes,
+		"overridden":             quotaOverridden,
+		"default_quota_bytes":    model.PlatformAssetDefaultQuotaBytes(),
+		"retention_days":         retentionDays,
+		"retention_overridden":   retentionOverridden,
+		"default_retention_days": max(setting.AssetRetentionDays, 0),
 	}})
+}
+
+// AdminUpdateAssetQuota sets or resets a user's asset quota and retention.
+func AdminUpdateAssetQuota(c *gin.Context) {
+	var req adminAssetQuotaRequest
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil || req.UserID <= 0 {
+		platformAssetError(c, http.StatusBadRequest, "参数错误")
+		return
+	}
+	if req.QuotaMB != nil && (*req.QuotaMB < 0 || *req.QuotaMB > 1024*1024) {
+		platformAssetError(c, http.StatusBadRequest, "配额必须在 0 到 1048576 MB 之间")
+		return
+	}
+	if req.RetentionDays != nil && (*req.RetentionDays < 0 || *req.RetentionDays > setting.AssetMaxRetentionDays) {
+		platformAssetError(c, http.StatusBadRequest, fmt.Sprintf("保存天数必须在 0 到 %d 之间（0 表示永久保存）", setting.AssetMaxRetentionDays))
+		return
+	}
+	switch {
+	case req.ResetDefault:
+		if err := model.SetUserAssetQuotaBytes(req.UserID, -1); err != nil {
+			platformAssetError(c, http.StatusInternalServerError, "保存配额失败")
+			return
+		}
+	case req.QuotaMB != nil:
+		if err := model.SetUserAssetQuotaBytes(req.UserID, *req.QuotaMB*1024*1024); err != nil {
+			platformAssetError(c, http.StatusInternalServerError, "保存配额失败")
+			return
+		}
+	}
+	switch {
+	case req.ResetRetention:
+		if err := model.SetUserAssetRetentionDays(req.UserID, -1); err != nil {
+			platformAssetError(c, http.StatusInternalServerError, "保存保存期限失败")
+			return
+		}
+	case req.RetentionDays != nil:
+		if err := model.SetUserAssetRetentionDays(req.UserID, *req.RetentionDays); err != nil {
+			platformAssetError(c, http.StatusInternalServerError, "保存保存期限失败")
+			return
+		}
+	}
+	adminAssetSettingsJSON(c, req.UserID)
+}
+
+func AdminGetAssetQuota(c *gin.Context) {
+	userID, err := strconv.Atoi(c.Query("user_id"))
+	if err != nil || userID <= 0 {
+		platformAssetError(c, http.StatusBadRequest, "参数错误")
+		return
+	}
+	adminAssetSettingsJSON(c, userID)
 }

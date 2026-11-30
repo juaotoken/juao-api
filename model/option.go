@@ -127,6 +127,7 @@ func InitOptionMap() {
 	common.OptionMap["WaffoPancakeUnitPrice"] = strconv.FormatFloat(setting.WaffoPancakeUnitPrice, 'f', -1, 64)
 	common.OptionMap["WaffoPancakeMinTopUp"] = strconv.Itoa(setting.WaffoPancakeMinTopUp)
 	common.OptionMap["AssetDefaultQuotaMB"] = strconv.Itoa(setting.AssetDefaultQuotaMB)
+	common.OptionMap["AssetRetentionDays"] = strconv.Itoa(setting.AssetRetentionDays)
 	common.OptionMap["WaffoPancakeStoreID"] = setting.WaffoPancakeStoreID
 	common.OptionMap["WaffoPancakeProductID"] = setting.WaffoPancakeProductID
 	common.OptionMap["TopupGroupRatio"] = common.TopupGroupRatio2JSONString()
@@ -588,6 +589,8 @@ func updateOptionMap(key string, value string) (err error) {
 		setting.WaffoPancakeMinTopUp, _ = strconv.Atoi(value)
 	case "AssetDefaultQuotaMB":
 		setting.AssetDefaultQuotaMB, _ = strconv.Atoi(value)
+	case "AssetRetentionDays":
+		setting.AssetRetentionDays, _ = strconv.Atoi(value)
 	case "TopupGroupRatio":
 		err = common.UpdateTopupGroupRatioByJSONString(value)
 	case "GitHubClientId":
