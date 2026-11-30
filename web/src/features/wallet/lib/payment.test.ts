@@ -21,6 +21,7 @@ import { describe, expect, test } from 'vitest'
 import { PAYMENT_TYPES } from '../constants'
 import {
   dispatchSelectedPayment,
+  getPaymentCurrencySymbol,
   isStripePayment,
   isWaffoPayment,
   isWaffoPancakePayment,
@@ -33,6 +34,24 @@ describe('payment type classification', () => {
     expect(isWaffoPancakePayment(PAYMENT_TYPES.WAFFO_PANCAKE)).toBe(true)
     expect(isWaffoPancakePayment(PAYMENT_TYPES.WAFFO)).toBe(false)
     expect(isStripePayment(PAYMENT_TYPES.STRIPE)).toBe(true)
+  })
+})
+
+describe('payment currency symbol', () => {
+  test('marks Epay (WeChat / Alipay) amounts as CNY', () => {
+    expect(getPaymentCurrencySymbol(PAYMENT_TYPES.WECHAT)).toBe('¥')
+    expect(getPaymentCurrencySymbol(PAYMENT_TYPES.ALIPAY)).toBe('¥')
+  })
+
+  test('marks Waffo Pancake (international card) amounts as USD', () => {
+    expect(getPaymentCurrencySymbol(PAYMENT_TYPES.WAFFO_PANCAKE)).toBe('$')
+  })
+
+  test('adds no symbol when the gateway currency is operator-configured or unknown', () => {
+    expect(getPaymentCurrencySymbol(PAYMENT_TYPES.STRIPE)).toBe('')
+    expect(getPaymentCurrencySymbol(PAYMENT_TYPES.WAFFO)).toBe('')
+    expect(getPaymentCurrencySymbol('custom1')).toBe('')
+    expect(getPaymentCurrencySymbol(undefined)).toBe('')
   })
 })
 

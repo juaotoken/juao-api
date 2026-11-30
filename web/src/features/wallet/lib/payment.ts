@@ -93,6 +93,26 @@ export function isWaffoPancakePayment(paymentType: string): boolean {
   return paymentType === PAYMENT_TYPES.WAFFO_PANCAKE
 }
 
+/**
+ * Currency symbol for the amount the payer is actually charged.
+ *
+ * Epay (WeChat / Alipay) charges in CNY, and Waffo Pancake checks out a
+ * USD-priced product, so their "You pay" figure is labelled accordingly.
+ * Stripe and Waffo charge in an operator-configured currency, so no symbol
+ * is guessed for them.
+ */
+export function getPaymentCurrencySymbol(paymentType?: string): string {
+  switch (paymentType) {
+    case PAYMENT_TYPES.WECHAT:
+    case PAYMENT_TYPES.ALIPAY:
+      return '¥'
+    case PAYMENT_TYPES.WAFFO_PANCAKE:
+      return '$'
+    default:
+      return ''
+  }
+}
+
 export interface PaymentProcessors {
   regular: (topupAmount: number, paymentType: string) => Promise<boolean>
   waffo: (topupAmount: number, payMethodIndex: number) => Promise<boolean>
