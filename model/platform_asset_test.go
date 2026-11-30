@@ -1,25 +1,57 @@
 package model
 
 import (
+	"os"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
+// setupAssetTestDB runs on SQLite by default. Set TEST_ASSET_DIALECT to
+// "mysql" or "postgres" (with TEST_MYSQL_DSN / TEST_POSTGRES_DSN pointing at a
+// throwaway loopback instance) to run the same cases on that engine.
 func setupAssetTestDB(t *testing.T) {
 	t.Helper()
 	previousDB := DB
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/assets.db"), &gorm.Config{})
+	previousType := common.MainDatabaseType()
+	dialect := os.Getenv("TEST_ASSET_DIALECT")
+	var driver gorm.Dialector
+	dbType := common.DatabaseTypeSQLite
+	switch dialect {
+	case "", "sqlite":
+		driver = sqlite.Open(t.TempDir() + "/assets.db")
+	case "mysql":
+		driver = mysql.Open(os.Getenv("TEST_MYSQL_DSN"))
+		dbType = common.DatabaseTypeMySQL
+	case "postgres":
+		driver = postgres.Open(os.Getenv("TEST_POSTGRES_DSN"))
+		dbType = common.DatabaseTypePostgreSQL
+	default:
+		t.Fatalf("unsupported TEST_ASSET_DIALECT %q", dialect)
+	}
+	db, err := gorm.Open(driver, &gorm.Config{})
 	require.NoError(t, err)
 	DB = db
+	common.SetMainDatabaseType(dbType)
+	tables := []any{&PlatformAsset{}, &PlatformAssetGroup{}, &UserAssetQuota{}}
+	require.NoError(t, db.Migrator().DropTable(tables...))
+	require.NoError(t, db.AutoMigrate(tables...))
+	// A second AutoMigrate must be a no-op (no repeated ALTERs on restart).
+	require.NoError(t, db.AutoMigrate(tables...))
 	t.Cleanup(func() {
+		_ = db.Migrator().DropTable(tables...)
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
 		DB = previousDB
+		common.SetMainDatabaseType(previousType)
 	})
-	require.NoError(t, DB.AutoMigrate(&PlatformAsset{}, &PlatformAssetGroup{}, &UserAssetQuota{}))
 }
 
 func insertAsset(t *testing.T, userID int, groupID string, sizeBytes int64) *PlatformAsset {
