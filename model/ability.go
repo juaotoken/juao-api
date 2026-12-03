@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/samber/lo"
 	"gorm.io/gorm"
@@ -408,4 +409,41 @@ func FixAbility() (int, int, error) {
 	}
 	InitChannelCache()
 	return successCount, failCount, nil
+}
+
+// GroupOffersModel reports whether any channel ever maps modelName in one of
+// the given groups, including channels that are currently disabled. The
+// channel cache only holds enabled abilities, so a cache miss cannot tell
+// "this group never serves the model" (a client error) from "every channel
+// serving it is disabled" (a transient failure worth retrying).
+func GroupOffersModel(groups []string, modelName string) (bool, error) {
+	groups = lo.Filter(groups, func(group string, _ int) bool { return strings.TrimSpace(group) != "" })
+	modelName = strings.TrimSpace(modelName)
+	if len(groups) == 0 || modelName == "" {
+		return false, nil
+	}
+	names := []string{modelName}
+	if normalized := ratio_setting.RoutingMatchModelName(modelName); normalized != "" && normalized != modelName {
+		names = append(names, normalized)
+	}
+	var count int64
+	err := DB.Model(&Ability{}).
+		Where(clause.IN{Column: clause.Column{Name: "group"}, Values: stringSliceToAny(groups)}).
+		Where(clause.IN{Column: clause.Column{Name: "model"}, Values: stringSliceToAny(names)}).
+		Limit(1).
+		Count(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// stringSliceToAny adapts a string list for clause.IN, whose Values are
+// compared against a column without further conversion.
+func stringSliceToAny(values []string) []any {
+	result := make([]any, len(values))
+	for index, value := range values {
+		result[index] = value
+	}
+	return result
 }

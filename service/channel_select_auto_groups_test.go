@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
@@ -126,4 +128,47 @@ func TestCacheGetRandomSatisfiedChannelUsesTokenAutoGroupsWhenGlobalAutoIsEmpty(
 	assert.Equal(t, 2102, second.Id)
 	assert.Equal(t, "default", selectedGroup)
 	assert.Equal(t, "default", common.GetContextKeyString(ctx, constant.ContextKeyAutoGroup))
+}
+
+// TestSelectChannelForRequestDistinguishesUnknownModelFromDisabledChannels
+// pins the client-visible status contract. A model name the group never maps
+// cannot be fixed by retrying, so it must be a client error (400); a model the
+// group does map but whose channels are all disabled is transient and stays a
+// retryable 503.
+func TestSelectChannelForRequestDistinguishesUnknownModelFromDisabledChannels(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	const modelName = "known-model"
+	createChannelSelectAutoGroupsChannel(t, db, 2201, "default", modelName)
+	model.InitChannelCache()
+
+	gin.SetMode(gin.TestMode)
+	newRequest := func(name string) (*gin.Context, *RetryParam) {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+		common.SetContextKey(ctx, constant.ContextKeyUsingGroup, "default")
+		retry := 0
+		return ctx, &RetryParam{Ctx: ctx, TokenGroup: "default", ModelName: name, RequestPath: "/v1/chat/completions", Retry: &retry}
+	}
+
+	t.Run("a model the group never maps is a 400", func(t *testing.T) {
+		ctx, param := newRequest("invalid-model")
+		channel, _, selectErr := SelectChannelForRequest(ctx, "invalid-model", param)
+		require.Nil(t, channel)
+		require.NotNil(t, selectErr)
+		assert.Equal(t, http.StatusBadRequest, selectErr.StatusCode)
+		assert.Equal(t, types.ErrorCodeModelNotFound, selectErr.Code)
+	})
+
+	t.Run("a mapped model with every channel disabled stays a 503", func(t *testing.T) {
+		require.NoError(t, db.Model(&model.Ability{}).Where("channel_id = ?", 2201).Update("enabled", false).Error)
+		require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 2201).Update("status", common.ChannelStatusManuallyDisabled).Error)
+		model.InitChannelCache()
+
+		ctx, param := newRequest(modelName)
+		channel, _, selectErr := SelectChannelForRequest(ctx, modelName, param)
+		require.Nil(t, channel)
+		require.NotNil(t, selectErr)
+		assert.Equal(t, http.StatusServiceUnavailable, selectErr.StatusCode)
+	})
 }

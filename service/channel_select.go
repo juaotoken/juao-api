@@ -360,6 +360,17 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			}
 		}
 		if channel == nil {
+			// A model name no channel in the requested groups maps at all is a
+			// client error: retrying cannot make it resolvable, and a 503 makes
+			// SDKs retry it with backoff. A model that is mapped but currently
+			// has no enabled channel stays a retryable 503 below.
+			if !claimedByTaskPlugin(c) && unknownModelInGroups(c, retry, selectGroup) {
+				return nil, selectGroup, &ChannelSelectError{
+					StatusCode: http.StatusBadRequest, Code: types.ErrorCodeModelNotFound,
+					MessageID: i18n.MsgDistributorModelNotFound,
+					Params:    map[string]any{"Group": common.GetContextKeyString(c, constant.ContextKeyUsingGroup), "Model": modelName},
+				}
+			}
 			return nil, selectGroup, &ChannelSelectError{
 				StatusCode: http.StatusServiceUnavailable, Code: types.ErrorCodeModelNotFound, MessageID: i18n.MsgDistributorNoAvailableChannel,
 				Params: map[string]any{"Group": usingGroup, "Model": modelName}, NoAvailableChannel: true,
@@ -389,4 +400,38 @@ func pinnedChannelUnavailable(pin dto.ChannelPin, statusCode int, messageID stri
 // trail, which the retry log and the consume log's admin_info both read.
 func AppendUsedChannel(c *gin.Context, channelID int) {
 	c.Set("use_channel", append(c.GetStringSlice("use_channel"), fmt.Sprintf("%d", channelID)))
+}
+
+// claimedByTaskPlugin reports whether a task plugin already claimed the model
+// for this request. Such a model exists even when no channel currently serves
+// it, so the plugin-specific 503 stays instead of a client error.
+func claimedByTaskPlugin(c *gin.Context) bool {
+	if c == nil {
+		return false
+	}
+	value, exists := common.GetContextKey(c, jsplugin.ContextKeyPinnedPlugin)
+	if !exists {
+		return false
+	}
+	pinned, ok := value.(jsplugin.PinnedPlugin)
+	return ok && pinned.Plugin != nil
+}
+
+// unknownModelInGroups reports whether none of the groups a request may use
+// maps the model name at all. A lookup failure returns false so a database
+// problem can never turn a transient 503 into a client error.
+func unknownModelInGroups(c *gin.Context, retry *RetryParam, selectGroup string) bool {
+	groups := []string{retry.TokenGroup}
+	if retry.TokenGroup == "auto" {
+		groups = GetRequestAutoGroups(c, common.GetContextKeyString(c, constant.ContextKeyUserGroup))
+	}
+	if len(groups) == 0 && selectGroup != "" {
+		groups = []string{selectGroup}
+	}
+	offered, err := model.GroupOffersModel(groups, retry.ModelName)
+	if err != nil {
+		logger.LogWarn(c, fmt.Sprintf("model availability lookup failed for %q: %v", retry.ModelName, err))
+		return false
+	}
+	return !offered
 }
