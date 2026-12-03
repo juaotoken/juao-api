@@ -1050,10 +1050,11 @@ func TestDreaminaSeedanceModelsAcceptTieredPricing(t *testing.T) {
 	// tier a model does not serve would reserve quota and then fail upstream.
 	t.Run("declared names follow the official tier matrix", func(t *testing.T) {
 		for modelName, want := range map[string][]string{
-			"dreamina-seedance-2-0-260128-max":      {"480p", "720p", "1080p", "4k"},
-			"dreamina-seedance-2-0-fast-260128-max": {"480p", "720p"},
-			"dreamina-seedance-2-0-mini-260615-max": {"480p", "720p"},
-			"dreamina-seedance-2-5-260628-max":      {"480p", "720p", "1080p"},
+			"dreamina-seedance-2-0-260128-max":       {"480p", "720p", "1080p", "4k"},
+			"dreamina-seedance-2-0-fast-260128-max":  {"480p", "720p"},
+			"dreamina-seedance-2-0-mini-260615-max":  {"480p", "720p"},
+			"dreamina-seedance-2-5-260628-max":       {"480p", "720p", "1080p"},
+			"dreamina-seedance-2-5-flash-261115-max": {"480p", "720p"},
 		} {
 			assert.ElementsMatch(t, want, seedanceResolutions[modelName], modelName)
 		}

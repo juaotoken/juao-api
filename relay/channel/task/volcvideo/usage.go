@@ -29,9 +29,10 @@ var allSeedanceResolutions = []string{"480p", "720p", "1080p", "4k"}
 //
 // The dreamina-seedance-* entries are the overseas family served by
 // apihub.dengjia-ai.com, whose tier matrix follows BytePlus' published
-// Seedance price table: only 2.0 max reaches 4K, fast and mini stop at 720p,
-// and 2.5 stops at 1080p. The flash member is not on that table yet, so it
-// keeps the whole range until its capabilities are published.
+// Seedance price table: only 2.0 max reaches 4K, fast, mini and 2.5 flash
+// stop at 720p, and 2.5 stops at 1080p. The gateway's own price table exposes
+// exactly those tiers plus a catch-all, so a tier this list rejects is one the
+// upstream has no price for.
 var seedanceResolutions = map[string][]string{
 	"doubao-seedance-2-0":      {"480p", "720p", "1080p", "4k"},
 	"doubao-seedance-2-0-fast": {"480p", "720p"},
@@ -42,7 +43,7 @@ var seedanceResolutions = map[string][]string{
 	"dreamina-seedance-2-0-fast-260128-max":  {"480p", "720p"},
 	"dreamina-seedance-2-0-mini-260615-max":  {"480p", "720p"},
 	"dreamina-seedance-2-5-260628-max":       {"480p", "720p", "1080p"},
-	"dreamina-seedance-2-5-flash-261115-max": allSeedanceResolutions,
+	"dreamina-seedance-2-5-flash-261115-max": {"480p", "720p"},
 }
 
 // seedanceModelPrefixes are the model-name families whose members are not all
