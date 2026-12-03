@@ -15,23 +15,35 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// allSeedanceResolutions is the profile of an upstream model name this
+// adaptor does not declare (for example a channel mapping to a vendor
+// endpoint ID): every Seedance tier is accepted.
+var allSeedanceResolutions = []string{"480p", "720p", "1080p", "4k"}
+
 // seedanceResolutions lists the output resolution tiers each model offers,
 // matching the doubao task plugin's Seedance capability profiles
 // (doubao-seedance-2-0-260128 / -fast-260128 / -mini-260615 / -2-5-260628).
 // Every model accepts reference video input. The upstream drops the Ark
 // endpoint suffix from the plugin's names, so each entry also covers the
 // suffix-free spelling the 500 channel exposes.
+//
+// The dreamina-seedance-* entries are the overseas family served by
+// apihub.dengjia-ai.com. Seedance 2.0 max was exercised end to end at 480p,
+// 720p, 1080p and 4k; the other overseas members answer with tiers this build
+// has not exercised, so they accept the whole range and let the upstream
+// reject an unavailable one instead of blocking a valid request.
 var seedanceResolutions = map[string][]string{
 	"doubao-seedance-2-0":      {"480p", "720p", "1080p", "4k"},
 	"doubao-seedance-2-0-fast": {"480p", "720p"},
 	"doubao-seedance-2-0-mini": {"480p", "720p"},
 	"doubao-seedance-2-5":      {"480p", "720p", "1080p"},
-}
 
-// allSeedanceResolutions is the profile of an upstream model name this
-// adaptor does not declare (for example a channel mapping to a vendor
-// endpoint ID): every Seedance tier is accepted.
-var allSeedanceResolutions = []string{"480p", "720p", "1080p", "4k"}
+	"dreamina-seedance-2-0-260128-max":       {"480p", "720p", "1080p", "4k"},
+	"dreamina-seedance-2-0-fast-260128-max":  allSeedanceResolutions,
+	"dreamina-seedance-2-0-mini-260615-max":  allSeedanceResolutions,
+	"dreamina-seedance-2-5-260628-max":       allSeedanceResolutions,
+	"dreamina-seedance-2-5-flash-261115-max": allSeedanceResolutions,
+}
 
 // seedanceModelPrefixes are the model-name families whose members are not all
 // known in advance. The upstream keeps adding Seedance releases (3.0, 3.5, ...)
@@ -42,7 +54,7 @@ var allSeedanceResolutions = []string{"480p", "720p", "1080p", "4k"}
 // registrations, which win over the prefix. A member that prices audio
 // separately (Seedance 1.5 pro) still needs its own registration to expose a
 // `generate_audio` field.
-var seedanceModelPrefixes = []string{"doubao-seedance-"}
+var seedanceModelPrefixes = []string{"doubao-seedance-", "dreamina-seedance-"}
 
 func init() {
 	for _, name := range ModelList {

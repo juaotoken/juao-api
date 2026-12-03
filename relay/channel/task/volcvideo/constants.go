@@ -8,9 +8,19 @@ const ChannelTypeName = "Volcengine Video"
 // usage schema and its tiered pricing expression cannot be saved. The upstream
 // serves Seedance without the Ark endpoint suffix the doubao plugin uses
 // (doubao-seedance-2-5, not doubao-seedance-2-5-260628).
+//
+// The dreamina-seedance-* entries are the overseas family served by
+// apihub.dengjia-ai.com, which speaks the same wire protocol. Those names keep
+// the date suffix and add a -max tier, and the upstream only answers to the
+// full spelling.
 var ModelList = []string{
 	"doubao-seedance-2-0",
 	"doubao-seedance-2-0-fast",
 	"doubao-seedance-2-0-mini",
 	"doubao-seedance-2-5",
+	"dreamina-seedance-2-0-260128-max",
+	"dreamina-seedance-2-0-fast-260128-max",
+	"dreamina-seedance-2-0-mini-260615-max",
+	"dreamina-seedance-2-5-260628-max",
+	"dreamina-seedance-2-5-flash-261115-max",
 }

@@ -39,6 +39,61 @@ type pollData struct {
 	FailReason  string     `json:"fail_reason"`
 	TotalTokens tokenCount `json:"total_tokens"`
 	Resolution  string     `json:"resolution"`
+	// Nested is the vendor task some resale gateways (for example
+	// apihub.dengjia-ai.com) wrap one level below this object. It carries
+	// the billed tokens and the delivered video parameters instead of this
+	// object. A gateway that reports both keeps the outer values.
+	Nested *pollNested `json:"data"`
+}
+
+// pollNested is the resale gateway's task wrapper (data.data).
+type pollNested struct {
+	Task *pollNestedTask `json:"task"`
+}
+
+// pollNestedTask is the vendor task record: billing lives in Usage, the
+// parameters of the delivered video in Metadata.
+type pollNestedTask struct {
+	Metadata pollNestedMetadata `json:"metadata"`
+	Usage    pollNestedUsage    `json:"usage"`
+}
+
+type pollNestedMetadata struct {
+	Resolution string     `json:"resolution"`
+	Duration   tokenCount `json:"duration"`
+	Ratio      string     `json:"ratio"`
+}
+
+type pollNestedUsage struct {
+	CompletionTokens tokenCount `json:"completion_tokens"`
+	TotalTokens      tokenCount `json:"total_tokens"`
+}
+
+// nestedTask returns the wrapped vendor task, or nil when this gateway does
+// not wrap one.
+func (d pollData) nestedTask() *pollNestedTask {
+	if d.Nested == nil {
+		return nil
+	}
+	return d.Nested.Task
+}
+
+// normalize fills the billing fields this adaptor reads from the nested
+// vendor task when the gateway left them off the outer object.
+func (d *pollData) normalize() {
+	task := d.nestedTask()
+	if task == nil {
+		return
+	}
+	if d.TotalTokens == 0 {
+		d.TotalTokens = task.Usage.TotalTokens
+		if d.TotalTokens == 0 {
+			d.TotalTokens = task.Usage.CompletionTokens
+		}
+	}
+	if d.Resolution == "" {
+		d.Resolution = task.Metadata.Resolution
+	}
 }
 
 // tokenCount decodes the upstream total_tokens tolerantly: a JSON number

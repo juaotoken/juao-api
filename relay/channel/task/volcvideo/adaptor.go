@@ -369,6 +369,9 @@ func (a *Adaptor) ParseTaskResult(task *model.Task, resp *http.Response, body []
 		}
 		return nil, fmt.Errorf("upstream poll error: %s", msg)
 	}
+	// A resale gateway may report the billing tokens and the delivered
+	// resolution on the nested vendor task instead of this object.
+	envelope.Data.normalize()
 
 	info := &relaycommon.TaskInfo{
 		Progress: envelope.Data.Progress,
@@ -431,6 +434,25 @@ func (a *Adaptor) SanitizeTaskData(body []byte) []byte {
 	for _, key := range volcTaskDataAllowlist {
 		if value, present := data[key]; present {
 			sanitized[key] = value
+		}
+	}
+	// A resale gateway reports the delivered video parameters on the nested
+	// vendor task. They describe the video our user received, so flatten them
+	// onto the snapshot; the gateway's own account and billing fields stay
+	// dropped by the allowlist above.
+	var typed pollEnvelope
+	if common.Unmarshal(body, &typed) == nil {
+		if task := typed.Data.nestedTask(); task != nil {
+			metadata := task.Metadata
+			if _, present := sanitized["resolution"]; !present && metadata.Resolution != "" {
+				sanitized["resolution"] = metadata.Resolution
+			}
+			if _, present := sanitized["duration"]; !present && metadata.Duration != 0 {
+				sanitized["duration"] = metadata.Duration
+			}
+			if _, present := sanitized["ratio"]; !present && metadata.Ratio != "" {
+				sanitized["ratio"] = metadata.Ratio
+			}
 		}
 	}
 

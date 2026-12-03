@@ -290,6 +290,39 @@ func TestParseTaskResult(t *testing.T) {
 		assert.Equal(t, "100%", info.Progress)
 	})
 
+	// The apihub.dengjia-ai.com resale gateway answers the same Volcengine
+	// envelope but keeps the billing tokens and the delivered video
+	// parameters one level deeper, under data.data.task. Billing must read
+	// them there or every dreamina task settles at zero tokens.
+	t.Run("nested resale task carries tokens and resolution", func(t *testing.T) {
+		body := []byte(`{"code":"success","message":"","data":{
+			"task_id":"task_1","status":"SUCCESS","progress":"100%",
+			"result_url":"https://x/y.mp4","fail_reason":"",
+			"quota":1105402,"user_id":51,"group":"seedance2.0","channel_id":70,
+			"properties":{"origin_model_name":"dreamina-seedance-2-0-260128-max"},
+			"data":{"task":{"id":"mvt-1","status":"succeeded","duration_seconds":5,
+				"metadata":{"resolution":"1080p","duration":5,"ratio":"16:9",
+					"usage":{"completion_tokens":245025,"total_tokens":245025}},
+				"usage":{"completion_tokens":245025,"total_tokens":245025},
+				"outputs":["https://x/y.mp4"]}}}}`)
+		info, err := a.ParseTaskResult(task, &http.Response{}, body)
+		require.NoError(t, err)
+		assert.Equal(t, string(model.TaskStatusSuccess), info.Status)
+		assert.Equal(t, "https://x/y.mp4", info.Url)
+		assert.Equal(t, 245025, info.TotalTokens)
+		assert.Equal(t, map[string]any{"tokens": float64(245025), "resolution": "1080p"}, info.UsageFacts)
+	})
+
+	// A gateway that reports both shapes must keep the outer one: it is the
+	// value the gateway bills, the nested one describes the vendor task.
+	t.Run("outer tokens win over the nested task", func(t *testing.T) {
+		body := []byte(`{"code":"success","data":{"status":"SUCCESS","result_url":"https://x/y.mp4","total_tokens":50638,
+			"data":{"task":{"metadata":{"resolution":"720p"},"usage":{"completion_tokens":1,"total_tokens":1}}}}}`)
+		info, err := a.ParseTaskResult(task, &http.Response{}, body)
+		require.NoError(t, err)
+		assert.Equal(t, 50638, info.TotalTokens)
+	})
+
 	t.Run("total_tokens decodes from string, float, and rejects junk", func(t *testing.T) {
 		for raw, want := range map[string]int{`"50638"`: 50638, `50638.0`: 50638, `" 12 "`: 12, `-5`: 0, `"abc"`: 0, `1e20`: 0, `null`: 0, `true`: 0} {
 			body := []byte(`{"code":"success","data":{"status":"SUCCESS","result_url":"https://x/y.mp4","total_tokens":` + raw + `}}`)
@@ -472,6 +505,48 @@ func TestSanitizeTaskData(t *testing.T) {
 			_, present := out[leaked]
 			assert.Falsef(t, present, "sanitized output must not contain %q", leaked)
 		}
+	})
+
+	// Resale gateways keep the delivered video parameters under
+	// data.data.task.metadata. They still describe the video our user
+	// received, so they are flattened onto the snapshot; the gateway's own
+	// account and billing fields stay dropped.
+	t.Run("flattens nested resale video parameters", func(t *testing.T) {
+		body := []byte(`{"code":"success","message":"","data":{
+			"id":42,"user_id":51,"channel_id":70,"group":"seedance2.0",
+			"request_id":"req_1","quota":1105402,"action":"generate",
+			"status":"SUCCESS","progress":"100%","result_url":"https://x/y.mp4","fail_reason":"",
+			"data":{"task":{"status":"succeeded","metadata":{"resolution":"1080p","duration":5,"ratio":"16:9"},
+				"usage":{"completion_tokens":245025,"total_tokens":245025}}}}}`)
+
+		got := a.SanitizeTaskData(body)
+		require.NotNil(t, got)
+
+		var out map[string]any
+		require.NoError(t, common.Unmarshal(got, &out))
+
+		assert.Equal(t, "https://x/y.mp4", out["result_url"])
+		assert.Equal(t, "SUCCESS", out["status"])
+		assert.Equal(t, "1080p", out["resolution"])
+		assert.Equal(t, float64(5), out["duration"])
+		assert.Equal(t, "16:9", out["ratio"])
+
+		for _, leaked := range []string{"quota", "user_id", "channel_id", "group", "request_id", "action", "id", "data"} {
+			_, present := out[leaked]
+			assert.Falsef(t, present, "sanitized output must not contain %q", leaked)
+		}
+	})
+
+	// The outer snapshot still wins when a gateway reports both shapes.
+	t.Run("outer video parameters win over the nested task", func(t *testing.T) {
+		body := []byte(`{"code":"success","data":{"status":"SUCCESS","resolution":"720p","duration":10,
+			"data":{"task":{"metadata":{"resolution":"4k","duration":5,"ratio":"9:16"}}}}}`)
+
+		var out map[string]any
+		require.NoError(t, common.Unmarshal(a.SanitizeTaskData(body), &out))
+		assert.Equal(t, "720p", out["resolution"])
+		assert.Equal(t, float64(10), out["duration"])
+		assert.Equal(t, "9:16", out["ratio"])
 	})
 
 	t.Run("garbage body returns nil", func(t *testing.T) {
@@ -943,6 +1018,52 @@ func TestEveryModelAcceptsTieredPricing(t *testing.T) {
 	}
 }
 
+// TestDreaminaSeedanceModelsAcceptTieredPricing pins the overseas family:
+// apihub.dengjia-ai.com serves the same Volcengine wire protocol under
+// dreamina-seedance-* names. A channel can only expose a name the adaptor
+// lists, and a name without a usage schema cannot save a tiered expression,
+// so both must cover the whole family — including members released after this
+// build.
+func TestDreaminaSeedanceModelsAcceptTieredPricing(t *testing.T) {
+	for _, modelName := range []string{
+		"dreamina-seedance-2-0-260128-max",
+		"dreamina-seedance-2-0-fast-260128-max",
+		"dreamina-seedance-2-0-mini-260615-max",
+		"dreamina-seedance-2-5-260628-max",
+		"dreamina-seedance-2-5-flash-261115-max",
+	} {
+		assert.Contains(t, ModelList, modelName)
+	}
+
+	t.Run("declared names price the verified tier range", func(t *testing.T) {
+		schema, _, native := taskusage.ForModel("dreamina-seedance-2-0-260128-max")
+		require.True(t, native)
+		assert.ElementsMatch(t, []string{"480p", "720p", "1080p", "4k"}, schema["resolution"].Enum)
+		assert.NoError(t, billing_setting.SmokeTestTaskExpr(
+			`u("resolution") == "4k" && u("video_input") == "none" ? tier("4k·none", u("tokens") * 26 / 1000000) : tier("other", u("tokens") * 46 / 1000000)`,
+			schema))
+	})
+
+	t.Run("a future family member stays priceable", func(t *testing.T) {
+		schema, _, native := taskusage.ForModel("dreamina-seedance-3-0-max")
+		require.True(t, native)
+		assert.ElementsMatch(t, allSeedanceResolutions, schema["resolution"].Enum)
+	})
+
+	t.Run("submit facts accept the dreamina tiers", func(t *testing.T) {
+		body := map[string]any{"resolution": "4k", "duration": float64(5)}
+		info := &relaycommon.RelayInfo{
+			OriginModelName: "dreamina-seedance-2-0-260128-max",
+			TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+			ChannelMeta:     &relaycommon.ChannelMeta{UpstreamModelName: "dreamina-seedance-2-0-260128-max"},
+		}
+		facts, err := (&Adaptor{requestBody: body}).ExtractUsageFactsValidated(newTestContext(t, body), info)
+		require.NoError(t, err)
+		assert.Equal(t, "4k", facts["resolution"])
+		assert.Equal(t, estimateTokens(5, "4k"), facts["tokens"])
+	})
+}
+
 // sortedKeys keeps the assertion stable regardless of map iteration order.
 func sortedKeys(schema map[string]jsplugin.UsageFieldSchema) []string {
 	keys := make([]string, 0, len(schema))
@@ -975,9 +1096,14 @@ func TestUsageSchemaMirrorsDoubaoPlugin(t *testing.T) {
 
 	// The plugin declares the same capability profile this adaptor does. The
 	// plugin keys carry the Ark endpoint suffix (e.g. -260128), so match the
-	// client-facing name as a prefix of the quoted capability key.
+	// client-facing name as a prefix of the quoted capability key. The
+	// dreamina-seedance-* family is the overseas resale gateway's own naming
+	// and has no doubao counterpart, so only the doubao profiles mirror.
 	lines := strings.Split(source, "\n")
 	for name, resolutions := range seedanceResolutions {
+		if !strings.HasPrefix(name, "doubao-seedance-") {
+			continue
+		}
 		line := ""
 		for _, candidate := range lines {
 			trimmed := strings.TrimSpace(candidate)
