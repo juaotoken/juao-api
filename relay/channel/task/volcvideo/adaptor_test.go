@@ -1044,6 +1044,21 @@ func TestDreaminaSeedanceModelsAcceptTieredPricing(t *testing.T) {
 			schema))
 	})
 
+	// BytePlus' published video-generation price table is keyed by exactly the
+	// tiers each model offers: only Seedance 2.0 max reaches 4K, the fast and
+	// mini members stop at 720p, and Seedance 2.5 stops at 1080p. Accepting a
+	// tier a model does not serve would reserve quota and then fail upstream.
+	t.Run("declared names follow the official tier matrix", func(t *testing.T) {
+		for modelName, want := range map[string][]string{
+			"dreamina-seedance-2-0-260128-max":      {"480p", "720p", "1080p", "4k"},
+			"dreamina-seedance-2-0-fast-260128-max": {"480p", "720p"},
+			"dreamina-seedance-2-0-mini-260615-max": {"480p", "720p"},
+			"dreamina-seedance-2-5-260628-max":      {"480p", "720p", "1080p"},
+		} {
+			assert.ElementsMatch(t, want, seedanceResolutions[modelName], modelName)
+		}
+	})
+
 	t.Run("a future family member stays priceable", func(t *testing.T) {
 		schema, _, native := taskusage.ForModel("dreamina-seedance-3-0-max")
 		require.True(t, native)
