@@ -408,6 +408,12 @@ func InjectTieredBillingInfo(other *model.LogOther, relayInfo *relaycommon.Relay
 		if result.ImageCount != nil {
 			other.SetPublic("image_count", *result.ImageCount)
 		}
+		if result.ImagePixels != nil {
+			other.SetPublic("image_pixels", *result.ImagePixels)
+		}
+		if result.InputImages != nil {
+			other.SetPublic("input_images", *result.InputImages)
+		}
 		other.SetPublic("matched_tier", result.MatchedTier)
 		if result.BillingUnit != "" {
 			other.SetPublic("billing_unit", result.BillingUnit)
@@ -421,6 +427,12 @@ func InjectTieredBillingInfo(other *model.LogOther, relayInfo *relaycommon.Relay
 	} else if snap.EstimatedBillingUnit != "" {
 		if snap.EstimatedImageCount != nil {
 			other.SetPublic("image_count", *snap.EstimatedImageCount)
+		}
+		if snap.EstimatedImagePixels != nil {
+			other.SetPublic("image_pixels", *snap.EstimatedImagePixels)
+		}
+		if snap.EstimatedInputImages != nil {
+			other.SetPublic("input_images", *snap.EstimatedInputImages)
 		}
 		other.SetPublic("matched_tier", snap.EstimatedTier)
 		other.SetPublic("billing_unit", snap.EstimatedBillingUnit)

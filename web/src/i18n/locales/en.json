@@ -6920,6 +6920,11 @@
     "Expires today": "Expires today",
     "Expires in {{days}} days": "Expires in {{days}} days",
     "Assets are kept for {{days}} days after upload and then deleted automatically.": "Assets are kept for {{days}} days after upload and then deleted automatically.",
-    "Assets are kept until you delete them.": "Assets are kept until you delete them."
+    "Assets are kept until you delete them.": "Assets are kept until you delete them.",
+    "Image pricing": "Image pricing",
+    "Charge the matched price per returned image": "Charge the matched price per returned image",
+    "Reference image price": "Reference image price",
+    "Output image pixels": "Output image pixels",
+    "Reference images": "Reference images"
   }
 }

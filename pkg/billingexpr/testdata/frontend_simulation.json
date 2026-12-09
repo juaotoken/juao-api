@@ -419,5 +419,35 @@
         "conditionText": "Text-only requests"
       }
     ]
+  },
+  {
+    "name": "image pixel tier, count and reference-image fee",
+    "expression": "(image_px <= 2610000 ? tier(\"P≤2.61M\", fixed(0.30)) : tier(\"P>2.61M\", fixed(0.60))) * image_count + fixed(0.02) * input_images",
+    "imageCount": 2,
+    "imagePixels": 2073600,
+    "inputImages": 3,
+    "cost": 660000,
+    "tier": "P≤2.61M",
+    "billingUnit": "request",
+    "fixedPrice": 0.3
+  },
+  {
+    "name": "image pixel tier defaults to 2K without reference images",
+    "expression": "(image_px <= 2610000 ? tier(\"P≤2.61M\", fixed(0.30)) : tier(\"P>2.61M\", fixed(0.60))) * image_count + fixed(0.02) * input_images",
+    "cost": 600000,
+    "tier": "P>2.61M",
+    "billingUnit": "request",
+    "fixedPrice": 0.6
+  },
+  {
+    "name": "reference-image fee before a token tier keeps token billing",
+    "expression": "input_images * fixed(0.05) + tier(\"tokens\", p * 2)",
+    "tokens": {
+      "p": 1000
+    },
+    "inputImages": 2,
+    "cost": 102000,
+    "tier": "tokens",
+    "billingUnit": "token"
   }
 ]

@@ -285,6 +285,9 @@ func GetAndValidOpenAIImageRequest(c *gin.Context, relayMode int) (*dto.ImageReq
 	if _, err := imageRequest.ImageCount(false); err != nil {
 		return nil, err
 	}
+	if _, err := ImageRequestInputCount(imageRequest); err != nil {
+		return nil, err
+	}
 	return imageRequest, nil
 }
 

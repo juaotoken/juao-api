@@ -19,6 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { compileBillingExpression } from './parser'
 import {
   BillingExpressionError,
+  DEFAULT_IMAGE_PIXELS,
+  MAX_IMAGE_PIXELS,
+  MAX_INPUT_IMAGES,
   TIME_FUNCTIONS,
   expressionFailure,
   type BillingEvaluationResult,
@@ -248,6 +251,28 @@ class BillingRuntime {
       return { value: node.value, integer: node.integer }
     }
     if (node.kind === 'variable') {
+      if (node.name === 'image_px') {
+        const value = this.context.imagePixels ?? DEFAULT_IMAGE_PIXELS
+        if (!Number.isFinite(value) || value < 0 || value > MAX_IMAGE_PIXELS) {
+          throw new BillingExpressionError({
+            code: 'number',
+            detail: `image_px must be between 0 and ${MAX_IMAGE_PIXELS}`,
+            position: node.start,
+          })
+        }
+        return { value }
+      }
+      if (node.name === 'input_images') {
+        const value = this.context.inputImages ?? 0
+        if (!Number.isInteger(value) || value < 0 || value > MAX_INPUT_IMAGES) {
+          throw new BillingExpressionError({
+            code: 'number',
+            detail: `input_images must be between 0 and ${MAX_INPUT_IMAGES}`,
+            position: node.start,
+          })
+        }
+        return { value }
+      }
       if (node.name === 'image_count') {
         const value = this.context.imageCount ?? 1
         if (!Number.isInteger(value) || value < 1 || value > 128) {
@@ -424,8 +449,11 @@ class BillingRuntime {
     switch (node.name) {
       case 'fixed': {
         const amount = this.numeric(args[0]).value
-        this.billingUnit = 'request'
-        this.fixedPrice = amount
+        // A reference-image fee is added to the price, not the price itself.
+        if (!this.compiled.inputImageFees.has(node)) {
+          this.billingUnit = 'request'
+          this.fixedPrice = amount
+        }
         return { value: amount * 1_000_000 }
       }
       case 'tier': {

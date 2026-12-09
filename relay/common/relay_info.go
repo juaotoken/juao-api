@@ -178,6 +178,10 @@ type RelayInfo struct {
 	TieredBillingSnapshot *billingexpr.BillingSnapshot
 	BillingRequestInput   *billingexpr.RequestInput
 	BillingImageCount     *int
+	// BillingImagePixels and BillingInputImages are the measured image facts
+	// from the upstream response; nil keeps the reserved request estimate.
+	BillingImagePixels *float64
+	BillingInputImages *int
 	// ImageRequestCount is the effective quantity sent on the current attempt;
 	// ImageQuotaBeforeGroup is the frozen legacy estimate before request ratios.
 	ImageRequestCount     int
@@ -226,6 +230,23 @@ func (info *RelayInfo) UpdateImageCount(count int64) {
 	if info.TieredBillingSnapshot != nil && info.TieredBillingSnapshot.EstimatedImageCount != nil {
 		n := int(count)
 		info.BillingImageCount = &n
+	}
+}
+
+// UpdateImageFacts records the upstream's largest output pixel count and
+// reference-image count for settlement. Values outside the expression bounds,
+// and facts the frozen expression does not use, are ignored so the reserved
+// estimate stays in place.
+func (info *RelayInfo) UpdateImageFacts(pixels float64, inputImages int) {
+	if info == nil || info.TieredBillingSnapshot == nil {
+		return
+	}
+	snap := info.TieredBillingSnapshot
+	if snap.EstimatedImagePixels != nil && pixels > 0 && pixels <= billingexpr.MaxImagePixels {
+		info.BillingImagePixels = &pixels
+	}
+	if snap.EstimatedInputImages != nil && inputImages >= 0 && inputImages <= billingexpr.MaxInputImages {
+		info.BillingInputImages = &inputImages
 	}
 }
 

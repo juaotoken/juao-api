@@ -156,6 +156,28 @@ OpenAI 已于 2026-05-12 下线 DALL·E 2/3；其校验、默认值和倍率保�
 （Qwen-Image-3.0 为 `usage.output_image_count`）或按各 `choices[].message.content[]` / `results[]`
 中的图片载荷数结算，任务消费日志同样记录 `image_count`。
 
+### Image Resolution and Reference Images
+
+HTTP 图片入口另外提供两个图片事实变量，供按分辨率分档和按输入图收费使用：
+
+| 变量 | 含义 | 预扣来源 | 结算来源 | 范围 |
+|------|------|---------|---------|------|
+| `image_px` | 单张输出图像素数（多张取最大值） | 请求 `size`：`1K`/`1.5K`/`2K`/`3K`/`4K` 预设或 `WxH`；缺省按 2K，无法识别按上限预留 | 响应 `data[].size`，缺失时取顶层 `size` | 0 到 16384×16384 |
+| `input_images` | 参考图张数 | 请求 `image`（字符串或数组）与 `images` 中的非空项 | 响应 `usage.input_images` | 0 到 128 |
+
+无法解析或越界的上游值保留预扣估算。表达式未引用的变量不读取、不记日志；
+引用时消费日志记录 `image_pixels` 与 `input_images`。多张图片按最大一张的像素选档，
+`image_count` 再乘以档位价格，因此组图中尺寸不同的图片按最高档计价。
+
+按次价格树可以额外加一项参考图费用 `fixed(单价) * input_images`（操作数顺序不限）。
+这是固定价格树唯一允许的加法项：请求仍只有一个价格档，费用只随参考图张数变化。
+编译时该项改写为内部函数，不会成为请求的 `billing_unit` 或 `fixed_price`。
+
+```
+# Seedream 5.0 pro：每张 ≤2.61M 像素 ¥0.30、更大 ¥0.60，参考图每张 ¥0.02
+(image_px <= 2610000 ? tier("P≤2.61M", fixed(0.30)) : tier("P>2.61M", fixed(0.60))) * image_count + fixed(0.02) * input_images
+```
+
 > **注意：** 自动扣除针对 GPT/OpenAI 格式的 API（prompt_tokens 包含子类别）。Claude 格式的 API 不重复扣除缓存；未独立计价的缓存读取加回输入。系统根据上游返回格式自动处理。
 
 ### Built-in Functions

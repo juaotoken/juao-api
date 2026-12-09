@@ -20,6 +20,7 @@ import type { BillingUsageSchema } from '../../types'
 import { compileBillingExpression } from './parser'
 import { evaluateBillingCondition } from './runtime'
 import {
+  TOKEN_VARIABLES,
   TIME_FUNCTIONS,
   expressionDependencies,
   type ExpressionNode,
@@ -142,9 +143,9 @@ function tokenTier(
     if (
       input.kind === 'variable' &&
       input.name !== 'len' &&
-      input.name !== 'image_count'
+      (TOKEN_VARIABLES as readonly string[]).includes(input.name)
     ) {
-      variable = input.name
+      variable = input.name as TokenVariable
     } else {
       if (
         input.kind !== 'call' ||

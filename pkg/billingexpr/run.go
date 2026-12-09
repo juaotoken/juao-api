@@ -66,20 +66,42 @@ func runProgram(prog *vm.Program, requestRules []RequestRuleTrace, usedVars map[
 		}
 		trace.ImageCount = &imageCount
 	}
+	imagePixels := float64(DefaultImagePixels)
+	if usedVars["image_px"] {
+		if request.ImagePixels != nil {
+			imagePixels = *request.ImagePixels
+		}
+		if math.IsNaN(imagePixels) || imagePixels < 0 || imagePixels > MaxImagePixels {
+			return 0, trace, fmt.Errorf("image_px must be between 0 and %d", MaxImagePixels)
+		}
+		trace.ImagePixels = &imagePixels
+	}
+	inputImages := 0
+	if usedVars["input_images"] {
+		if request.InputImages != nil {
+			inputImages = *request.InputImages
+		}
+		if inputImages < 0 || inputImages > MaxInputImages {
+			return 0, trace, fmt.Errorf("input_images must be between 0 and %d", MaxInputImages)
+		}
+		trace.InputImages = &inputImages
+	}
 
 	env := map[string]any{
-		"image_count": float64(imageCount),
-		"p":           params.P,
-		"c":           params.C,
-		"len":         params.Len,
-		"cr":          params.CR,
-		"cc":          params.CC,
-		"cc1h":        params.CC1h,
-		"img":         params.Img,
-		"img_cr":      params.ImgCR,
-		"img_o":       params.ImgO,
-		"ai":          params.AI,
-		"ao":          params.AO,
+		"image_count":  float64(imageCount),
+		"image_px":     imagePixels,
+		"input_images": float64(inputImages),
+		"p":            params.P,
+		"c":            params.C,
+		"len":          params.Len,
+		"cr":           params.CR,
+		"cc":           params.CC,
+		"cc1h":         params.CC1h,
+		"img":          params.Img,
+		"img_cr":       params.ImgCR,
+		"img_o":        params.ImgO,
+		"ai":           params.AI,
+		"ao":           params.AO,
 		"tier": func(name string, value float64) float64 {
 			trace.MatchedTier = name
 			trace.Cost = value
@@ -88,6 +110,11 @@ func runProgram(prog *vm.Program, requestRules []RequestRuleTrace, usedVars map[
 		"fixed": func(amount float64) float64 {
 			trace.BillingUnit = BillingUnitRequest
 			trace.FixedPrice = &amount
+			return amount * 1_000_000
+		},
+		// The compiler rewrites an input-image fee's fixed() to this, so the
+		// fee never becomes the request's billing unit or fixed price.
+		inputImageFeeFunction: func(amount float64) float64 {
 			return amount * 1_000_000
 		},
 		requestRuleTraceFunction: func(ruleIndex int, matched bool, multiplier float64) float64 {

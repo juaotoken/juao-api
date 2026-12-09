@@ -82,6 +82,8 @@ import {
   type TimeCondition,
   type TimeFunc,
 } from '@/features/pricing/lib/billing-expr'
+import { compileBillingExpression } from '@/features/pricing/lib/billing-expression/parser'
+import { DEFAULT_IMAGE_PIXELS } from '@/features/pricing/lib/billing-expression/types'
 import {
   parseVisualBillingDocument,
   serializeVisualBillingDocument,
@@ -725,7 +727,11 @@ function CostEstimator({ effectiveExpr, fullExpr, currency }: EstimatorProps) {
   const inputId = useId()
   const outputId = useId()
   const lengthId = useId()
+  const imagePixelsId = useId()
+  const inputImagesId = useId()
   const [lengthOverride, setLengthOverride] = useState('')
+  const [imagePixels, setImagePixels] = useState(DEFAULT_IMAGE_PIXELS)
+  const [inputImages, setInputImages] = useState(0)
   const billingTime = useBillingTime(effectiveExpr)
   const [promptTokens, setPromptTokens] = useState(0)
   const [completionTokens, setCompletionTokens] = useState(0)
@@ -744,6 +750,14 @@ function CostEstimator({ effectiveExpr, fullExpr, currency }: EstimatorProps) {
     () => exprUsesExtraVars(effectiveExpr),
     [effectiveExpr]
   )
+  const imageFacts = useMemo(() => {
+    const compiled = compileBillingExpression(effectiveExpr)
+    return {
+      pixels: compiled.status === 'ready' && compiled.variables.has('image_px'),
+      inputs:
+        compiled.status === 'ready' && compiled.variables.has('input_images'),
+    }
+  }, [effectiveExpr])
 
   const tokens = useMemo(() => {
     const values = buildEstimatorTokens(promptTokens, completionTokens, extras)
@@ -755,9 +769,20 @@ function CostEstimator({ effectiveExpr, fullExpr, currency }: EstimatorProps) {
     () =>
       evalExprLocally(effectiveExpr, promptTokens, completionTokens, extras, {
         tokens,
+        imagePixels,
+        inputImages,
         now: billingTime === undefined ? undefined : new Date(billingTime),
       }),
-    [effectiveExpr, promptTokens, completionTokens, extras, tokens, billingTime]
+    [
+      effectiveExpr,
+      promptTokens,
+      completionTokens,
+      extras,
+      tokens,
+      imagePixels,
+      inputImages,
+      billingTime,
+    ]
   )
 
   if (result.error === 'task usage') {
@@ -806,6 +831,36 @@ function CostEstimator({ effectiveExpr, fullExpr, currency }: EstimatorProps) {
           />
         </div>
       </div>
+      {(imageFacts.pixels || imageFacts.inputs) && (
+        <div className='grid grid-cols-2 gap-3'>
+          {imageFacts.pixels && (
+            <div className='space-y-1'>
+              <Label htmlFor={imagePixelsId} className='text-xs'>
+                {t('Output image pixels')}
+              </Label>
+              <DraftNumberInput
+                id={imagePixelsId}
+                min={0}
+                value={imagePixels}
+                onValueChange={setImagePixels}
+              />
+            </div>
+          )}
+          {imageFacts.inputs && (
+            <div className='space-y-1'>
+              <Label htmlFor={inputImagesId} className='text-xs'>
+                {t('Reference images')}
+              </Label>
+              <DraftNumberInput
+                id={inputImagesId}
+                min={0}
+                value={inputImages}
+                onValueChange={setInputImages}
+              />
+            </div>
+          )}
+        </div>
+      )}
       <Field>
         <FieldLabel htmlFor={lengthId}>
           {t('Full input length override')}

@@ -180,6 +180,8 @@ describe('local billing expression evaluation', () => {
   test.each(contract)('agrees with the Go engine: $name', (fixture) => {
     const result = evaluateBillingExpression(fixture.expression, {
       imageCount: fixture.imageCount,
+      imagePixels: fixture.imagePixels,
+      inputImages: fixture.inputImages,
       tokens: fixture.tokens as Partial<Record<TokenVariable, number>>,
       request: {
         body: fixture.body ?? {},
@@ -320,6 +322,92 @@ describe('local billing expression evaluation', () => {
 })
 
 describe('visual billing document', () => {
+  const seedreamSources = [
+    'tier("image", fixed(0.20)) * image_count',
+    '(image_px <= 2610000 ? tier("P≤2.61M", fixed(0.30)) : tier("P>2.61M", fixed(0.60))) * image_count + fixed(0.02) * input_images',
+    '(image_px <= 2610000 ? tier("P≤2.61M", fixed(0.13)) : image_px <= 4630000 ? tier("2.61M<P≤4.63M", fixed(0.23)) : tier("P>4.63M", fixed(0.52))) * image_count + fixed(0.05) * input_images',
+  ]
+
+  test.each(seedreamSources)(
+    'loads per-image pricing visually and preserves it without edits: %s',
+    (source) => {
+      const document = parseVisualBillingDocument(source)
+      assert(document)
+      expect(document.perImage).toBe(true)
+      expect(serializeVisualBillingDocument(document)).toEqual({
+        ok: true,
+        source,
+      })
+    }
+  )
+
+  test('reads the pixel tier condition and the reference-image fee', () => {
+    const document = parseVisualBillingDocument(seedreamSources[1])
+    assert(document)
+    expect(document.inputImageFee).toBe('0.02')
+    assert(document.root.kind === 'branch')
+    expect(document.root.condition).toMatchObject({
+      kind: 'comparison',
+      probe: 'image_px',
+      operator: '<=',
+      value: '2610000',
+    })
+  })
+
+  test('edits a tier price and the reference-image fee without dropping the image pricing', () => {
+    const document = parseVisualBillingDocument(seedreamSources[1])
+    assert(document && document.root.kind === 'branch')
+    assert(document.root.yes.kind === 'tier')
+    document.root.yes.fixedPrice = '0.35'
+    document.inputImageFee = '0.03'
+    const result = serializeVisualBillingDocument(document)
+    assert(result.ok)
+    expect(result.source).toBe(
+      seedreamSources[1]
+        .replace('fixed(0.30)', 'fixed(0.35)')
+        .replace('fixed(0.02)', 'fixed(0.03)')
+    )
+    expect(
+      evaluateBillingExpression(result.source, {
+        imageCount: 2,
+        imagePixels: 1024 * 1024,
+        inputImages: 1,
+      })
+    ).toMatchObject({ status: 'success', cost: 730000, fixedPrice: 0.35 })
+  })
+
+  test('adds and removes per-image pricing and the reference-image fee', () => {
+    const document = parseVisualBillingDocument('tier("image", fixed(0.12))')
+    assert(document)
+    expect(document.perImage).toBe(false)
+    document.perImage = true
+    document.inputImageFee = '0.05'
+    const added = serializeVisualBillingDocument(document)
+    assert(added.ok)
+    expect(added.source).toBe(
+      'tier("image", fixed(0.12)) * image_count + fixed(0.05) * input_images'
+    )
+    expect(
+      evaluateBillingExpression(added.source, { imageCount: 3, inputImages: 2 })
+    ).toMatchObject({ status: 'success', cost: 460000 })
+    const reloaded = parseVisualBillingDocument(added.source)
+    assert(reloaded)
+    reloaded.perImage = false
+    reloaded.inputImageFee = undefined
+    expect(serializeVisualBillingDocument(reloaded)).toEqual({
+      ok: true,
+      source: 'tier("image", fixed(0.12))',
+    })
+  })
+
+  test('rejects an invalid reference-image fee', () => {
+    const document = parseVisualBillingDocument(seedreamSources[1])
+    assert(document)
+    document.inputImageFee = '-1'
+    const result = serializeVisualBillingDocument(document)
+    expect(result.ok).toBe(false)
+  })
+
   test.each([
     deepSeekExpression,
     `v1:  (hour('Asia/Shanghai') >= 9 ? tier('peak', cr * 0 + p * 3e0 + c * 9) : tier('off', c * 4.5 + p * 1.5))  `,

@@ -10,6 +10,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -42,6 +43,7 @@ func OpenaiImageHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.
 	}
 
 	info.UpdateImageCount(openaiImageResponseCount(responseBody))
+	updateImageBillingFacts(info, responseBody)
 
 	// 写入新的 response body
 	service.IOCopyBytesGracefully(c, resp, responseBody)
@@ -81,6 +83,39 @@ func openaiImageResponseCount(responseBody []byte) int64 {
 		return true
 	})
 	return max(urls, b64s)
+}
+
+// updateImageBillingFacts passes the upstream's measured image facts to
+// settlement: the largest returned image size (data[].size, else the top-level
+// size) and usage.input_images. Missing, unparseable or out-of-range values
+// leave the reserved request estimate in place.
+func updateImageBillingFacts(info *relaycommon.RelayInfo, responseBody []byte) {
+	if info == nil {
+		return
+	}
+	pixels := float64(0)
+	data := gjson.GetBytes(responseBody, "data")
+	readSize := func(item gjson.Result) {
+		if size, ok := helper.ParseImageDimensions(item.Get("size").String()); ok {
+			pixels = max(pixels, size)
+		}
+	}
+	if data.IsArray() {
+		data.ForEach(func(_, item gjson.Result) bool {
+			readSize(item)
+			return true
+		})
+	} else if data.IsObject() {
+		readSize(data)
+	}
+	if pixels == 0 {
+		readSize(gjson.ParseBytes(responseBody))
+	}
+	inputImages := -1
+	if reported := gjson.GetBytes(responseBody, "usage.input_images"); reported.Type == gjson.Number && reported.Num == float64(int64(reported.Num)) {
+		inputImages = int(min(max(reported.Num, -1), float64(billingexpr.MaxInputImages+1)))
+	}
+	info.UpdateImageFacts(pixels, inputImages)
 }
 
 // openaiImageDataHasField reports whether an image data entry carries a
@@ -279,6 +314,7 @@ func openaiImageJSONAsStreamHandler(c *gin.Context, info *relaycommon.RelayInfo,
 	applyUsagePostProcessing(info, &usageResp.Usage, responseBody)
 
 	info.UpdateImageCount(openaiImageResponseCount(responseBody))
+	updateImageBillingFacts(info, responseBody)
 
 	helper.SetEventStreamHeaders(c)
 	c.Status(http.StatusOK)

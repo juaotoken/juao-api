@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -242,4 +243,50 @@ func TestGetAndValidOpenAIImageRequestNBounds(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), boundErr)
 	})
+}
+
+// Image facts reserve the pixel tier from the requested size and the
+// reference-image fee from the request's images; settlement replaces both with
+// the upstream's measured values.
+func TestImageBillingRequestResolvesPixelsAndInputImages(t *testing.T) {
+	const expression = `(image_px <= 2610000 ? tier("low", fixed(0.30)) : tier("high", fixed(0.60))) * image_count + fixed(0.02) * input_images`
+	for _, tc := range []struct {
+		name    string
+		body    string
+		pixels  float64
+		inputs  int
+		cost    float64
+		invalid bool
+	}{
+		{"absent size reserves the 2K default", `{"model":"seedream","prompt":"cat"}`, 2048 * 2048, 0, 600000, false},
+		{"1K preset", `{"model":"seedream","prompt":"cat","size":"1K"}`, 1024 * 1024, 0, 300000, false},
+		{"1.5K preset is case-insensitive", `{"model":"seedream","prompt":"cat","size":"1.5k"}`, 1536 * 1536, 0, 300000, false},
+		{"explicit WxH size", `{"model":"seedream","prompt":"cat","size":"2496x1664"}`, 2496 * 1664, 0, 600000, false},
+		{"unrecognized size reserves the largest tier", `{"model":"seedream","prompt":"cat","size":"auto"}`, billingexpr.MaxImagePixels, 0, 600000, false},
+		{"oversized WxH is bounded", `{"model":"seedream","prompt":"cat","size":"99999x99999"}`, billingexpr.MaxImagePixels, 0, 600000, false},
+		{"one reference image as a string", `{"model":"seedream","prompt":"cat","size":"1K","image":"https://x/a.png"}`, 1024 * 1024, 1, 320000, false},
+		{"reference images as an array, blanks ignored", `{"model":"seedream","prompt":"cat","size":"1K","image":["https://x/a.png","","https://x/b.png"]}`, 1024 * 1024, 2, 340000, false},
+		{"too many reference images", fmt.Sprintf(`{"model":"seedream","prompt":"cat","image":[%s"x"]}`, strings.Repeat(`"x",`, billingexpr.MaxInputImages)), 0, 0, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewBufferString(tc.body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			request, err := GetAndValidOpenAIImageRequest(c, relayconstant.RelayModeImagesGenerations)
+			if tc.invalid {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			input, err := ResolveImageBillingRequestInput(c, &relaycommon.RelayInfo{Request: request}, billingexpr.RequestInput{})
+			require.NoError(t, err)
+			require.NotNil(t, input.ImagePixels)
+			assert.Equal(t, tc.pixels, *input.ImagePixels)
+			require.NotNil(t, input.InputImages)
+			assert.Equal(t, tc.inputs, *input.InputImages)
+			cost, _, err := billingexpr.RunExprWithRequest(expression, billingexpr.TokenParams{}, input)
+			require.NoError(t, err)
+			assert.InDelta(t, tc.cost, cost, 1e-6)
+		})
+	}
 }

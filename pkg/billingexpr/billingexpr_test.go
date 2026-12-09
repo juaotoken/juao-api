@@ -1171,13 +1171,15 @@ func TestFrontendSimulationContract(t *testing.T) {
 		BillingUnit billingexpr.BillingUnit
 		FixedPrice  *float64
 		ImageCount  *int
+		ImagePixels *float64
+		InputImages *int
 	}
 	require.NoError(t, common.Unmarshal(data, &cases))
 	for _, tc := range cases {
 		t.Run(tc.Name, func(t *testing.T) {
 			body, err := common.Marshal(tc.Body)
 			require.NoError(t, err)
-			cost, trace, err := billingexpr.RunExprWithRequest(tc.Expression, tc.Tokens, billingexpr.RequestInput{Body: body, Headers: tc.Headers, Usage: tc.Usage, ImageCount: tc.ImageCount})
+			cost, trace, err := billingexpr.RunExprWithRequest(tc.Expression, tc.Tokens, billingexpr.RequestInput{Body: body, Headers: tc.Headers, Usage: tc.Usage, ImageCount: tc.ImageCount, ImagePixels: tc.ImagePixels, InputImages: tc.InputImages})
 			require.NoError(t, err)
 			assert.InDelta(t, tc.Cost, cost, 1e-9)
 			assert.Equal(t, tc.Tier, trace.MatchedTier)
@@ -1193,6 +1195,112 @@ func TestFrontendSimulationContract(t *testing.T) {
 				assert.Equal(t, tc.Multipliers[i], rule.Multiplier)
 				assert.Equal(t, tc.Matched[i], rule.Matched)
 			}
+		})
+	}
+}
+
+// Seedream-style image pricing: the per-image tier is chosen by the largest
+// output image's pixel count, and reference images add a per-image fee on top
+// of the request price.
+func TestImagePixelTiersAndInputImageFee(t *testing.T) {
+	const expression = `(image_px <= 2610000 ? tier("low", fixed(0.30)) : tier("high", fixed(0.60))) * image_count + fixed(0.02) * input_images`
+	pixels := func(v float64) *float64 { return &v }
+	count := func(v int) *int { return &v }
+	for _, tc := range []struct {
+		name   string
+		input  billingexpr.RequestInput
+		cost   float64
+		tier   string
+		pixels float64
+		inputs int
+	}{
+		{"low tier, two images, no reference", billingexpr.RequestInput{ImageCount: count(2), ImagePixels: pixels(2073600)}, 600000, "low", 2073600, 0},
+		{"tier boundary is inclusive", billingexpr.RequestInput{ImagePixels: pixels(2610000)}, 300000, "low", 2610000, 0},
+		{"high tier with three reference images", billingexpr.RequestInput{ImagePixels: pixels(4153344), InputImages: count(3)}, 660000, "high", 4153344, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cost, trace, err := billingexpr.RunExprWithRequest(expression, billingexpr.TokenParams{}, tc.input)
+			require.NoError(t, err)
+			assert.InDelta(t, tc.cost, cost, 1e-6)
+			assert.Equal(t, tc.tier, trace.MatchedTier)
+			assert.Equal(t, billingexpr.BillingUnitRequest, trace.BillingUnit)
+			require.NotNil(t, trace.FixedPrice)
+			// The input-image fee must not replace the tier's request price.
+			assert.Equal(t, map[string]float64{"low": 0.30, "high": 0.60}[tc.tier], *trace.FixedPrice)
+			require.NotNil(t, trace.ImagePixels)
+			assert.Equal(t, tc.pixels, *trace.ImagePixels)
+			require.NotNil(t, trace.InputImages)
+			assert.Equal(t, tc.inputs, *trace.InputImages)
+		})
+	}
+
+	t.Run("absent facts fall back to the 2K default and no reference image", func(t *testing.T) {
+		cost, trace, err := billingexpr.RunExprWithRequest(expression, billingexpr.TokenParams{}, billingexpr.RequestInput{})
+		require.NoError(t, err)
+		assert.InDelta(t, 600000, cost, 1e-6)
+		assert.Equal(t, "high", trace.MatchedTier)
+	})
+
+	t.Run("out-of-range facts are rejected instead of priced", func(t *testing.T) {
+		for _, input := range []billingexpr.RequestInput{
+			{ImagePixels: pixels(-1)},
+			{ImagePixels: pixels(billingexpr.MaxImagePixels + 1)},
+			{InputImages: count(-1)},
+			{InputImages: count(129)},
+		} {
+			_, _, err := billingexpr.RunExprWithRequest(expression, billingexpr.TokenParams{}, input)
+			require.Error(t, err)
+		}
+	})
+
+	t.Run("expressions without the new facts do not record them", func(t *testing.T) {
+		_, trace, err := billingexpr.RunExprWithRequest(`tier("image", fixed(0.04)) * image_count`, billingexpr.TokenParams{}, billingexpr.RequestInput{ImagePixels: pixels(1), InputImages: count(1)})
+		require.NoError(t, err)
+		assert.Nil(t, trace.ImagePixels)
+		assert.Nil(t, trace.InputImages)
+	})
+}
+
+func TestInputImageFeeDoesNotChangeTheTierBillingUnit(t *testing.T) {
+	count := 2
+	for _, expression := range []string{
+		`input_images * fixed(0.05) + tier("tokens", p * 2)`,
+		`tier("tokens", p * 2) + fixed(0.05) * input_images`,
+	} {
+		t.Run(expression, func(t *testing.T) {
+			cost, trace, err := billingexpr.RunExprWithRequest(expression, billingexpr.TokenParams{P: 1000}, billingexpr.RequestInput{InputImages: &count})
+			require.NoError(t, err)
+			assert.InDelta(t, 1000*2+2*50000, cost, 1e-6)
+			assert.Equal(t, billingexpr.BillingUnitToken, trace.BillingUnit)
+			assert.Nil(t, trace.FixedPrice)
+		})
+	}
+	_, err := billingexpr.CompileFromCache(`tier("x", p * 2) + _fee(0.05) * input_images`)
+	require.ErrorContains(t, err, "reserved")
+}
+
+func TestInputImageFeeGrammar(t *testing.T) {
+	for _, expression := range []string{
+		`tier("image", fixed(0.12)) * image_count + fixed(0.05) * input_images`,
+		`input_images * fixed(0.05) + tier("image", fixed(0.12))`,
+		`(tier("image", fixed(0.12)) * image_count + fixed(0.05) * input_images) * (param("fast") == true ? 2 : 1)`,
+	} {
+		t.Run("accepts "+expression, func(t *testing.T) {
+			_, err := billingexpr.CompileFromCache(expression)
+			require.NoError(t, err)
+		})
+	}
+	for _, expression := range []string{
+		`tier("image", fixed(0.12)) + fixed(0.05)`,
+		`tier("image", fixed(0.12)) + fixed(0.05) * image_count`,
+		`tier("image", fixed(0.12)) + fixed(-0.05) * input_images`,
+		`tier("image", fixed(0.12)) + fixed(p) * input_images`,
+		`fixed(0.05) * input_images`,
+		`tier("image", fixed(0.12)) + tier("fee", fixed(0.05)) * input_images`,
+	} {
+		t.Run("rejects "+expression, func(t *testing.T) {
+			_, err := billingexpr.CompileFromCache(expression)
+			require.Error(t, err)
 		})
 	}
 }

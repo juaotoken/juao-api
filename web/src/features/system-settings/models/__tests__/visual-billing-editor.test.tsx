@@ -980,3 +980,70 @@ test('preserves legacy numeric drafts when editing an independent time multiplie
   fireEvent.blur(start)
   expect(start).toHaveValue(0)
 })
+
+describe('seedream image pricing in the visual editor', () => {
+  const seedream =
+    '(image_px <= 2610000 ? tier("P≤2.61M", fixed(0.30)) : tier("P>2.61M", fixed(0.60))) * image_count + fixed(0.02) * input_images'
+
+  test('opens a pixel-tiered price with a reference-image fee without an expression error', () => {
+    const onBillingExprChange = vi.fn()
+    render(
+      <TieredPricingEditor
+        billingExpr={seedream}
+        requestRuleExpr=''
+        onBillingExprChange={onBillingExprChange}
+        onRequestRuleExprChange={vi.fn()}
+      />
+    )
+    expect(screen.queryByText(/Expression error/)).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('checkbox', {
+        name: 'Charge the matched price per returned image',
+      })
+    ).toBeChecked()
+    expect(
+      screen.getByRole('textbox', { name: 'Reference image price' })
+    ).toHaveValue('0.02')
+    expect(onBillingExprChange).not.toHaveBeenCalled()
+  })
+
+  test('editing the reference-image fee publishes only that change', () => {
+    const onBillingExprChange = vi.fn()
+    render(
+      <TieredPricingEditor
+        billingExpr={seedream}
+        requestRuleExpr=''
+        onBillingExprChange={onBillingExprChange}
+        onRequestRuleExprChange={vi.fn()}
+      />
+    )
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Reference image price' }),
+      { target: { value: '0.05' } }
+    )
+    expect(onBillingExprChange).toHaveBeenLastCalledWith(
+      seedream.replace('fixed(0.02)', 'fixed(0.05)')
+    )
+  })
+
+  test('the estimator prices the entered pixels and reference images', () => {
+    render(
+      <TieredPricingEditor
+        billingExpr={seedream}
+        requestRuleExpr=''
+        onBillingExprChange={vi.fn()}
+        onRequestRuleExprChange={vi.fn()}
+      />
+    )
+    fireEvent.change(
+      screen.getByRole('spinbutton', { name: 'Output image pixels' }),
+      { target: { value: '1048576' } }
+    )
+    fireEvent.change(
+      screen.getByRole('spinbutton', { name: 'Reference images' }),
+      { target: { value: '2' } }
+    )
+    // $0.30 for the low tier + 2 x $0.02.
+    expect(screen.getByText(/Estimated cost/)).toHaveTextContent('0.34')
+  })
+})

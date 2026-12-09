@@ -6920,6 +6920,11 @@
     "Expires today": "Expire aujourd'hui",
     "Expires in {{days}} days": "Expire dans {{days}} jours",
     "Assets are kept for {{days}} days after upload and then deleted automatically.": "Les ressources sont conservées {{days}} jours après l'envoi, puis supprimées automatiquement.",
-    "Assets are kept until you delete them.": "Les ressources sont conservées jusqu'à ce que vous les supprimiez."
+    "Assets are kept until you delete them.": "Les ressources sont conservées jusqu'à ce que vous les supprimiez.",
+    "Image pricing": "Tarification des images",
+    "Charge the matched price per returned image": "Facturer le prix retenu pour chaque image renvoyée",
+    "Reference image price": "Prix par image de référence",
+    "Output image pixels": "Pixels de l'image générée",
+    "Reference images": "Images de référence"
   }
 }

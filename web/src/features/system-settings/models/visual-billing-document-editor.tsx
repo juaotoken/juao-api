@@ -17,12 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { ChevronDown } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DataTableRowActionMenu } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Collapsible,
   CollapsibleContent,
@@ -30,6 +31,7 @@ import {
 } from '@/components/ui/collapsible'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   formatPricingAmount,
   type PricingCurrency,
@@ -37,6 +39,7 @@ import {
 import { BILLING_VARS } from '@/features/pricing/lib/billing-expr'
 import { formatBillingCondition } from '@/features/pricing/lib/billing-expression/condition-display'
 import {
+  INPUT_IMAGE_FEE_ISSUE,
   visualConditionExpression,
   visualNodeId,
   createEmptyVisualCondition,
@@ -46,7 +49,7 @@ import {
   type VisualCondition,
 } from '@/features/pricing/lib/billing-expression/visual'
 
-import { TierPriceFields } from './tier-price-fields'
+import { PriceField, TierPriceFields } from './tier-price-fields'
 import { VisualConditionTree } from './visual-condition-tree'
 
 type PricingNodeProps = {
@@ -373,6 +376,65 @@ function PricingRuleList(props: PricingNodeProps & { prefix: string }) {
   )
 }
 
+function hasRequestPricing(node: VisualPricingNode): boolean {
+  if (node.kind === 'tier') return node.billingUnit === 'request'
+  return hasRequestPricing(node.yes) || hasRequestPricing(node.no)
+}
+
+/** Per-image quantity and reference-image fee for image generation prices. */
+function ImagePricingFields(props: {
+  document: VisualBillingDocument
+  currency: PricingCurrency
+  invalidFee: boolean
+  onChange: (document: VisualBillingDocument) => void
+}) {
+  const { t } = useTranslation()
+  const perImageId = useId()
+  const document = props.document
+  return (
+    <section
+      aria-label={t('Image pricing')}
+      className='bg-background space-y-3 rounded-xl border p-3'
+    >
+      <p className='text-sm font-medium'>{t('Image pricing')}</p>
+      <div className='flex items-center gap-2'>
+        <Checkbox
+          id={perImageId}
+          checked={document.perImage ?? false}
+          onCheckedChange={(checked) =>
+            props.onChange({ ...document, perImage: checked === true })
+          }
+        />
+        <Label htmlFor={perImageId} className='text-sm'>
+          {t('Charge the matched price per returned image')}
+        </Label>
+      </div>
+      <PriceField
+        currency={props.currency}
+        label={t('Reference image price')}
+        value={document.inputImageFee ?? ''}
+        included={document.inputImageFee !== undefined}
+        onInclude={(included) =>
+          props.onChange({
+            ...document,
+            inputImageFee: included ? '0' : undefined,
+          })
+        }
+        onChange={(inputImageFee) =>
+          props.onChange({ ...document, inputImageFee })
+        }
+        hint={`${props.currency.symbol}/${t('image')}`}
+        invalid={props.invalidFee}
+      />
+      {props.invalidFee && (
+        <p role='alert' className='text-destructive text-xs'>
+          {t('Enter a finite, non-negative price.')}
+        </p>
+      )}
+    </section>
+  )
+}
+
 export function VisualBillingDocumentEditor(props: {
   document: VisualBillingDocument
   currency: PricingCurrency
@@ -380,6 +442,11 @@ export function VisualBillingDocumentEditor(props: {
   onChange: (document: VisualBillingDocument) => void
 }) {
   const { t } = useTranslation()
+  const document = props.document
+  const showImagePricing =
+    document.perImage === true ||
+    document.inputImageFee !== undefined ||
+    hasRequestPricing(document.root)
   return (
     <div className='space-y-3'>
       {props.document.root.kind === 'branch' && (
@@ -397,6 +464,16 @@ export function VisualBillingDocumentEditor(props: {
         issues={props.issues}
         onChange={(root) => props.onChange({ ...props.document, root })}
       />
+      {showImagePricing && (
+        <ImagePricingFields
+          document={document}
+          currency={props.currency}
+          invalidFee={props.issues.some(
+            (issue) => issue.id === INPUT_IMAGE_FEE_ISSUE
+          )}
+          onChange={props.onChange}
+        />
+      )}
     </div>
   )
 }

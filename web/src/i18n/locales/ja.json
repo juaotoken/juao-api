@@ -6920,6 +6920,11 @@
     "Expires today": "本日期限切れ",
     "Expires in {{days}} days": "{{days}} 日後に期限切れ",
     "Assets are kept for {{days}} days after upload and then deleted automatically.": "素材はアップロード後 {{days}} 日間保存され、期限後に自動削除されます。",
-    "Assets are kept until you delete them.": "素材は削除するまで保存されます。"
+    "Assets are kept until you delete them.": "素材は削除するまで保存されます。",
+    "Image pricing": "画像の料金",
+    "Charge the matched price per returned image": "返された画像1枚ごとに該当する価格を課金",
+    "Reference image price": "参照画像の単価",
+    "Output image pixels": "出力画像のピクセル数",
+    "Reference images": "参照画像の枚数"
   }
 }

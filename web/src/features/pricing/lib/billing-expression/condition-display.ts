@@ -157,6 +157,7 @@ function describeBillingCondition(
       p: 'Input',
       c: 'Output',
       len: 'Full input length',
+      image_px: 'Output image pixels',
     }
     const label = labels[node.left.name]
     if (!label) return null

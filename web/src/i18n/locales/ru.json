@@ -6920,6 +6920,11 @@
     "Expires today": "Истекает сегодня",
     "Expires in {{days}} days": "Истекает через {{days}} дн.",
     "Assets are kept for {{days}} days after upload and then deleted automatically.": "Материалы хранятся {{days}} дн. после загрузки и затем удаляются автоматически.",
-    "Assets are kept until you delete them.": "Материалы хранятся, пока вы их не удалите."
+    "Assets are kept until you delete them.": "Материалы хранятся, пока вы их не удалите.",
+    "Image pricing": "Тарификация изображений",
+    "Charge the matched price per returned image": "Взимать выбранную цену за каждое возвращённое изображение",
+    "Reference image price": "Цена за референсное изображение",
+    "Output image pixels": "Пикселей в выходном изображении",
+    "Reference images": "Референсные изображения"
   }
 }

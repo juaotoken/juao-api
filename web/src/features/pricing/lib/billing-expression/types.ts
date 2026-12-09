@@ -30,7 +30,17 @@ export const TOKEN_VARIABLES = [
   'ao',
 ] as const
 export type TokenVariable = (typeof TOKEN_VARIABLES)[number]
-export const BILLING_VARIABLES = [...TOKEN_VARIABLES, 'image_count'] as const
+export const IMAGE_FACT_VARIABLES = ['image_px', 'input_images'] as const
+export type ImageFactVariable = (typeof IMAGE_FACT_VARIABLES)[number]
+export const BILLING_VARIABLES = [
+  ...TOKEN_VARIABLES,
+  'image_count',
+  ...IMAGE_FACT_VARIABLES,
+] as const
+// Mirrors billingexpr.MaxImagePixels / DefaultImagePixels / MaxInputImages.
+export const MAX_IMAGE_PIXELS = 16384 * 16384
+export const DEFAULT_IMAGE_PIXELS = 2048 * 2048
+export const MAX_INPUT_IMAGES = 128
 export type BillingVariable = (typeof BILLING_VARIABLES)[number]
 export const TIME_FUNCTIONS = [
   'hour',
@@ -118,6 +128,8 @@ export type CompiledBillingExpression = {
     multiplier: number
     cond: string
   }[]
+  /** fixed() calls that price reference images; they never set the request price. */
+  inputImageFees: ReadonlySet<ExpressionNode>
 }
 export type ExpressionFailure = {
   status: 'unsupported' | 'invalid' | 'missing_context'
@@ -126,6 +138,10 @@ export type ExpressionFailure = {
 export type CompilationResult = CompiledBillingExpression | ExpressionFailure
 export type BillingSimulationContext = {
   imageCount?: number
+  /** Pixels of the largest output image; defaults to a 2K image. */
+  imagePixels?: number
+  /** Reference image count; defaults to zero. */
+  inputImages?: number
   /** Already normalized billable counts; no implicit cache subtraction. */
   tokens?: Partial<Record<TokenVariable, number>>
   /** Absent means unknown. An explicitly provided empty request means empty. */

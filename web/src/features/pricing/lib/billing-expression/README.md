@@ -49,6 +49,10 @@
 
 函数：`tier`、`param`、`header`、`has`、`u`、`hour`、`minute`、`weekday`、`month`、`day`、`min`、`max`、`abs`、`ceil`、`floor`。
 
+图片事实变量 `image_px`（单张输出图像素，省略时按 2K）与 `input_images`（参考图张数，省略时为 0）
+由 `BillingSimulationContext.imagePixels` / `inputImages` 提供，范围与后端一致。
+按次价格树可加 `fixed(单价) * input_images` 参考图费用，该 `fixed` 不写入 `fixedPrice`。
+
 - 逻辑运算与条件分支短路执行；条件必须为布尔值，不采用 JavaScript 的 truthy 规则。
 - 数值与字符串不做 JavaScript 隐式转换。除法返回数值；取模要求整数操作数，token 和 JSON 数值按后端浮点语义处理。
 - `param` 路径先去除首尾空白；支持 `a.b`、`items.0.price`、转义键及 `items.#` 长度。不存在和 JSON null 返回 `nil`；显式零、false 和空字符串保持原值。
@@ -111,7 +115,8 @@ Token 编辑器优先使用原有阶梯表单；旧表单无法承载时使用�
 
 条件树编辑支持：
 
-- `&&`、`||`、`!` 的任意受解析器深度限制的组合，五个时间函数以及 `p`、`c`、`len` 与非负有限数字的比较；时间值必须为整数。
+- `&&`、`||`、`!` 的任意受解析器深度限制的组合，五个时间函数以及 `p`、`c`、`len`、`image_px` 与非负有限数字的比较；时间值必须为整数。
+- 文档级图片计费：整棵价格树乘 `image_count`（按返回张数收费）及可选的 `fixed(单价) * input_images`（参考图费用）。未改动这两项时保留原文，开关或增删时按规范形状重写外层。
 - 条件分支内继续嵌套 token 阶梯；否则分支是前一条件的补集，不另写可能重叠或遗漏的条件。
 - 标准 `tier(name, variable * price + ...)` token 价格叶子，以及 `tier(name, fixed(amount))` 按次价格叶子；同一条件树可混合两种计费方式。token 变量每个最多一次，支持任意价格项顺序和单项价格。
 - 成对的起止条件复用区间输入，分别保留 `>`、`>=`、`<`、`<=`；跨午夜使用“任一满足”。小时结束边界支持 `< 24`。其他比较仍以独立条件输入。

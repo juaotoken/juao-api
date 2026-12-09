@@ -429,6 +429,29 @@ function containsPricingMarker(node: ExpressionNode): boolean {
   return calls.has('tier') || calls.has('fixed')
 }
 
+/** The fixed() call of a `fixed(price) * input_images` fee, in either order. */
+export function inputImageFeeCall(node: ExpressionNode): ExpressionNode | null {
+  if (node.kind !== 'binary' || node.operator !== '*') return null
+  for (const [fee, factor] of [
+    [node.left, node.right],
+    [node.right, node.left],
+  ]) {
+    if (factor.kind !== 'variable' || factor.name !== 'input_images') continue
+    if (
+      fee.kind === 'call' &&
+      fee.name === 'fixed' &&
+      fee.args[0].kind === 'literal' &&
+      typeof fee.args[0].value === 'number' &&
+      fee.args[0].value >= 0 &&
+      Number.isFinite(fee.args[0].value * 1_000_000)
+    ) {
+      return fee
+    }
+    return null
+  }
+  return null
+}
+
 function validateFixedPricingTree(
   node: ExpressionNode,
   rules: CompiledBillingExpression['requestRules']
@@ -437,6 +460,16 @@ function validateFixedPricingTree(
     validateFixedPricingTree(node.yes, rules)
     validateFixedPricingTree(node.no, rules)
     return
+  }
+  if (node.kind === 'binary' && node.operator === '+') {
+    if (inputImageFeeCall(node.right)) {
+      validateFixedPricingTree(node.left, rules)
+      return
+    }
+    if (inputImageFeeCall(node.left)) {
+      validateFixedPricingTree(node.right, rules)
+      return
+    }
   }
   if (node.kind === 'binary' && node.operator === '*') {
     for (const [factor, pricing] of [
@@ -521,6 +554,14 @@ export function compileBillingExpression(source: string): CompilationResult {
     if (dependencies.functions.has('fixed')) {
       validateFixedPricingTree(ast, requestRules)
     }
+    const inputImageFees = new Set<ExpressionNode>()
+    visitExpression(ast, (node) => {
+      if (node.kind !== 'binary' || node.operator !== '+') return
+      for (const term of [node.left, node.right]) {
+        const fee = inputImageFeeCall(term)
+        if (fee) inputImageFees.add(fee)
+      }
+    })
     result = {
       status: 'ready',
       version: 1,
@@ -528,6 +569,7 @@ export function compileBillingExpression(source: string): CompilationResult {
       ast,
       ...dependencies,
       requestRules,
+      inputImageFees,
     }
   } catch (error) {
     result = expressionFailure(error)

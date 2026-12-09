@@ -363,5 +363,8 @@ func billingExprSmokeRequests() []billingexpr.RequestInput {
 			},
 			Body: []byte(`{"service_tier":"fast","stream_options":{"include_usage":true},"messages":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21]}`),
 		},
+		// Image facts at their bounds, so a price that only overflows for
+		// the largest image or most reference images is rejected on save.
+		{ImagePixels: common.GetPointer(float64(billingexpr.MaxImagePixels)), InputImages: common.GetPointer(billingexpr.MaxInputImages)},
 	}
 }

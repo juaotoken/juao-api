@@ -6920,6 +6920,11 @@
     "Expires today": "Hết hạn hôm nay",
     "Expires in {{days}} days": "Hết hạn sau {{days}} ngày",
     "Assets are kept for {{days}} days after upload and then deleted automatically.": "Tài nguyên được lưu {{days}} ngày sau khi tải lên rồi tự động xóa.",
-    "Assets are kept until you delete them.": "Tài nguyên được lưu cho đến khi bạn xóa."
+    "Assets are kept until you delete them.": "Tài nguyên được lưu cho đến khi bạn xóa.",
+    "Image pricing": "Tính phí hình ảnh",
+    "Charge the matched price per returned image": "Tính giá đã khớp cho mỗi hình ảnh trả về",
+    "Reference image price": "Giá mỗi ảnh tham chiếu",
+    "Output image pixels": "Số điểm ảnh của ảnh đầu ra",
+    "Reference images": "Số ảnh tham chiếu"
   }
 }

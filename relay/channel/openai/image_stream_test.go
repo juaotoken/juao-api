@@ -424,6 +424,49 @@ func TestOpenaiImageStreamHandlerWrapsJSONResponse(t *testing.T) {
 	require.Equal(t, 2.0, info.PriceData.OtherRatios()["n"])
 }
 
+// Seedream-style responses report each image's size and the reference-image
+// count; settlement prices the largest returned image and the reported inputs.
+func TestImageExpressionUsesReturnedSizesAndInputImages(t *testing.T) {
+	estimatePixels, estimateInputs := float64(billingexpr.DefaultImagePixels), 1
+	for _, tc := range []struct {
+		name, body  string
+		stream      bool
+		pixels      *float64
+		inputImages *int
+	}{
+		{"largest data size wins", `{"data":[{"url":"https://x/a.png","size":"1024x1024"},{"url":"https://x/b.png","size":"2496x1664"}],"usage":{"input_images":2}}`, false, ptr(float64(2496 * 1664)), ptr(2)},
+		{"JSON wrapped as SSE reads the same facts", `{"data":[{"b64_json":"a","size":"1440x1440"}],"usage":{"input_images":0}}`, true, ptr(float64(1440 * 1440)), ptr(0)},
+		{"top-level size is the fallback", `{"size":"1152x864","data":[{"url":"https://x/a.png"}]}`, false, ptr(float64(1152 * 864)), nil},
+		{"unparseable sizes and counts keep the estimate", `{"data":[{"url":"https://x/a.png","size":"auto"}],"usage":{"input_images":-3}}`, false, nil, nil},
+		{"out-of-range reported count keeps the estimate", `{"data":[{"url":"https://x/a.png"}],"usage":{"input_images":4096}}`, false, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _, resp, info := newImageTestContext(t, tc.body, "application/json", tc.stream)
+			info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{EstimatedImagePixels: &estimatePixels, EstimatedInputImages: &estimateInputs}
+			if tc.stream {
+				_, err := OpenaiImageStreamHandler(c, info, resp)
+				require.Nil(t, err)
+			} else {
+				_, err := OpenaiImageHandler(c, info, resp)
+				require.Nil(t, err)
+			}
+			assert.Equal(t, tc.pixels, info.BillingImagePixels)
+			assert.Equal(t, tc.inputImages, info.BillingInputImages)
+		})
+	}
+
+	t.Run("facts the expression does not use are not recorded", func(t *testing.T) {
+		c, _, resp, info := newImageTestContext(t, `{"data":[{"url":"https://x/a.png","size":"1024x1024"}],"usage":{"input_images":2}}`, "application/json", false)
+		info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{}
+		_, err := OpenaiImageHandler(c, info, resp)
+		require.Nil(t, err)
+		assert.Nil(t, info.BillingImagePixels)
+		assert.Nil(t, info.BillingInputImages)
+	})
+}
+
+func ptr[T any](value T) *T { return &value }
+
 func TestOpenaiImageHandlerUsesPositiveActualCountForFixedPrice(t *testing.T) {
 	oldMode := gin.Mode()
 	gin.SetMode(gin.TestMode)

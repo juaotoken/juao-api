@@ -46,6 +46,7 @@ const PROBE_LABELS = {
   p: 'Billable input tokens',
   c: 'Billable output tokens',
   len: 'Full input length',
+  image_px: 'Output image pixels',
 } as const
 
 export function BillingTimeProbeFields(props: {
@@ -57,7 +58,7 @@ export function BillingTimeProbeFields(props: {
 }) {
   const { t } = useTranslation()
   const probes: VisualComparison['probe'][] = [...TIME_FUNCS]
-  if (props.includeTokens) probes.push('len', 'p', 'c')
+  if (props.includeTokens) probes.push('len', 'p', 'c', 'image_px')
   const isTime = (TIME_FUNCS as readonly string[]).includes(props.probe)
   const zones = COMMON_TIMEZONES.map((zone) => ({
     value: zone.value,

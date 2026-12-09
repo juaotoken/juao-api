@@ -17,9 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { flattenBinary } from './display'
-import { compileBillingExpression } from './parser'
+import { compileBillingExpression, inputImageFeeCall } from './parser'
 import {
   TIME_FUNCTIONS,
+  TOKEN_VARIABLES,
   type ExpressionNode,
   type TimeFunction,
   type TokenVariable,
@@ -28,7 +29,7 @@ import {
 type Origin = { id: string; origin?: ExpressionNode }
 export type VisualComparison = Origin & {
   kind: 'comparison'
-  probe: 'p' | 'c' | 'len' | TimeFunction
+  probe: 'p' | 'c' | 'len' | 'image_px' | TimeFunction
   timezone: string
   operator: '<' | '<=' | '>' | '>=' | '==' | '!='
   value: string
@@ -57,7 +58,23 @@ export type VisualPricingNode =
       yes: VisualPricingNode
       no: VisualPricingNode
     })
-export type VisualBillingDocument = { source: string; root: VisualPricingNode }
+/** Where the image wrapper sat in the source, so untouched parts keep their text. */
+type VisualImageOrigin = {
+  pricing: ExpressionNode
+  perImage: boolean
+  fee?: ExpressionNode
+  feeText?: string
+}
+export type VisualBillingDocument = {
+  source: string
+  root: VisualPricingNode
+  /** Multiplies the matched price by the returned image count. */
+  perImage?: boolean
+  /** USD fee per reference image; undefined when reference images are free. */
+  inputImageFee?: string
+  imageOrigin?: VisualImageOrigin
+}
+export const INPUT_IMAGE_FEE_ISSUE = 'input-image-fee'
 export type VisualBillingIssue = { id: string; message: string }
 export type VisualBillingSerialization =
   | { ok: true; source: string }
@@ -114,9 +131,9 @@ function readVisualCondition(node: ExpressionNode): VisualCondition | null {
   let timezone = ''
   if (
     node.left.kind === 'variable' &&
-    ['p', 'c', 'len'].includes(node.left.name)
+    ['p', 'c', 'len', 'image_px'].includes(node.left.name)
   ) {
-    probe = node.left.name as 'p' | 'c' | 'len'
+    probe = node.left.name as 'p' | 'c' | 'len' | 'image_px'
   } else if (
     node.left.kind === 'call' &&
     (TIME_FUNCTIONS as readonly string[]).includes(node.left.name) &&
@@ -176,17 +193,17 @@ function readVisualPricing(node: ExpressionNode): VisualPricingNode | null {
       term.operator !== '*' ||
       term.left.kind !== 'variable' ||
       term.left.name === 'len' ||
-      term.left.name === 'image_count' ||
+      !(TOKEN_VARIABLES as readonly string[]).includes(term.left.name) ||
       term.right.kind !== 'literal' ||
       typeof term.right.value !== 'number' ||
       term.right.value < 0
     ) {
       return null
     }
-    const variable = term.left.name
+    const variable = term.left.name as VisualPrice['variable']
     if (prices.some((price) => price.variable === variable)) return null
     prices.push({
-      variable: term.left.name,
+      variable,
       value: String(term.right.value),
       origin: term,
     })
@@ -206,10 +223,77 @@ export function parseVisualBillingDocument(
 ): VisualBillingDocument | null {
   const compiled = compileBillingExpression(source)
   if (compiled.status !== 'ready') return null
-  const root = readVisualPricing(compiled.ast)
+  // Image pricing wraps the pricing tree as `tree * image_count` with an
+  // optional `+ fixed(fee) * input_images`; the tree itself is edited as usual.
+  let pricing = compiled.ast
+  let fee: ExpressionNode | undefined
+  if (pricing.kind === 'binary' && pricing.operator === '+') {
+    for (const [term, rest] of [
+      [pricing.right, pricing.left],
+      [pricing.left, pricing.right],
+    ]) {
+      const call = inputImageFeeCall(term)
+      if (call?.kind === 'call') {
+        fee = call.args[0]
+        pricing = rest
+        break
+      }
+    }
+  }
+  let perImage = false
+  if (pricing.kind === 'binary' && pricing.operator === '*') {
+    for (const [factor, rest] of [
+      [pricing.right, pricing.left],
+      [pricing.left, pricing.right],
+    ]) {
+      if (factor.kind === 'variable' && factor.name === 'image_count') {
+        perImage = true
+        pricing = rest
+        break
+      }
+    }
+  }
+  const root = readVisualPricing(pricing)
   if (!root) return null
-  const document = { source, root }
+  const feeText = fee ? source.slice(fee.start, fee.end) : undefined
+  const document: VisualBillingDocument = {
+    source,
+    root,
+    perImage,
+    inputImageFee: feeText,
+    imageOrigin: { pricing, perImage, fee, feeText },
+  }
   return serializeVisualBillingDocument(document).ok ? document : null
+}
+
+function writeImagePricing(
+  document: VisualBillingDocument,
+  body: string,
+  root: ExpressionNode
+): string {
+  const origin = document.imageOrigin
+  const perImage = document.perImage ?? false
+  const fee = document.inputImageFee
+  if (
+    origin &&
+    document.root.origin === origin.pricing &&
+    perImage === origin.perImage &&
+    (fee === undefined) === (origin.fee === undefined)
+  ) {
+    const patches = [{ node: origin.pricing, text: body }]
+    if (origin.fee && fee !== undefined && fee !== origin.feeText) {
+      patches.push({ node: origin.fee, text: fee })
+    }
+    return patchSource(document.source, root, patches)
+  }
+  const grouped = document.root.kind === 'tier' ? body : `(${body})`
+  if (perImage) {
+    const charged = `${grouped} * image_count`
+    return fee === undefined
+      ? charged
+      : `${charged} + fixed(${fee}) * input_images`
+  }
+  return fee === undefined ? body : `${grouped} + fixed(${fee}) * input_images`
 }
 
 /** Reuse untouched source spans instead of rewriting whitespace, labels or price order. */
@@ -466,6 +550,15 @@ export function serializeVisualBillingDocument(
 ): VisualBillingSerialization {
   const issues: VisualBillingIssue[] = []
   const body = writeVisualPricing(document.root, document.source, issues)
+  if (document.inputImageFee !== undefined) {
+    const fee = parseNonNegativeNumber(document.inputImageFee)
+    if (fee === null || !Number.isFinite(fee * 1_000_000)) {
+      issues.push({
+        id: INPUT_IMAGE_FEE_ISSUE,
+        message: 'Enter a finite, non-negative price.',
+      })
+    }
+  }
   if (issues.length > 0) return { ok: false, issues }
   const original = compileBillingExpression(document.source)
   if (original.status !== 'ready') {
@@ -482,7 +575,7 @@ export function serializeVisualBillingDocument(
   }
   const source =
     document.source.slice(0, original.ast.start) +
-    body +
+    writeImagePricing(document, body, original.ast) +
     document.source.slice(original.ast.end)
   if (compileBillingExpression(source).status !== 'ready') {
     return {

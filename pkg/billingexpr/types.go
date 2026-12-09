@@ -14,7 +14,21 @@ type RequestInput struct {
 	// ImageCount is a validated billing quantity, separate from the frozen
 	// request's n. Settlement can replace it with the actual returned count.
 	ImageCount *int
+	// ImagePixels is the pixel count of the largest output image, estimated
+	// from the request size and replaced by the upstream's returned sizes.
+	ImagePixels *float64
+	// InputImages is the number of reference images, counted from the request
+	// and replaced by the upstream's reported count.
+	InputImages *int
 }
+
+// Image fact bounds. MaxImagePixels is a 16384x16384 image, larger than any
+// supported output, so a bogus WxH size cannot become an unbounded multiplier.
+const (
+	MaxImagePixels     = 16384 * 16384
+	DefaultImagePixels = 2048 * 2048
+	MaxInputImages     = 128
+)
 
 // TokenParams holds all token dimensions passed into an Expr evaluation.
 // Fields beyond P and C are optional — when absent they default to 0,
@@ -50,6 +64,8 @@ const (
 // TraceResult holds side-channel info captured while an expression runs.
 type TraceResult struct {
 	ImageCount   *int               `json:"image_count,omitempty"`
+	ImagePixels  *float64           `json:"image_pixels,omitempty"`
+	InputImages  *int               `json:"input_images,omitempty"`
 	BillingUnit  BillingUnit        `json:"billing_unit"`
 	FixedPrice   *float64           `json:"fixed_price,omitempty"`
 	MatchedTier  string             `json:"matched_tier"`
@@ -63,6 +79,8 @@ type TraceResult struct {
 // compiled program pointers.
 type BillingSnapshot struct {
 	EstimatedImageCount       *int           `json:"estimated_image_count,omitempty"`
+	EstimatedImagePixels      *float64       `json:"estimated_image_pixels,omitempty"`
+	EstimatedInputImages      *int           `json:"estimated_input_images,omitempty"`
 	BillingMode               string         `json:"billing_mode"`
 	ModelName                 string         `json:"model_name"`
 	ExprString                string         `json:"expr_string"`
@@ -89,6 +107,8 @@ type TieredResult struct {
 	// the shared injection path, not as additional snapshot state.
 	BillingTokens          *TokenParams       `json:"-"`
 	ImageCount             *int               `json:"image_count,omitempty"`
+	ImagePixels            *float64           `json:"image_pixels,omitempty"`
+	InputImages            *int               `json:"input_images,omitempty"`
 	BillingUnit            BillingUnit        `json:"billing_unit"`
 	FixedPrice             *float64           `json:"fixed_price,omitempty"`
 	ActualQuotaBeforeGroup float64            `json:"actual_quota_before_group"`

@@ -6920,6 +6920,11 @@
     "Expires today": "今天過期",
     "Expires in {{days}} days": "{{days}} 天後過期",
     "Assets are kept for {{days}} days after upload and then deleted automatically.": "素材上傳後保存 {{days}} 天，到期自動刪除。",
-    "Assets are kept until you delete them.": "素材會一直保存，直到你手動刪除。"
+    "Assets are kept until you delete them.": "素材會一直保存，直到你手動刪除。",
+    "Image pricing": "圖片計費",
+    "Charge the matched price per returned image": "按實際返回的圖片張數收取命中檔位價格",
+    "Reference image price": "輸入圖單價",
+    "Output image pixels": "輸出圖片像素數",
+    "Reference images": "輸入圖張數"
   }
 }

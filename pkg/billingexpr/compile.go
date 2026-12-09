@@ -20,6 +20,7 @@ const DefaultExprVersion = 1
 const (
 	requestRuleTraceFunction    = "_trace"
 	requestRuleTraceIntFunction = "_trace_int"
+	inputImageFeeFunction       = "_fee"
 )
 
 // ParseExprVersion extracts the version tag and body from an expression string.
@@ -42,8 +43,18 @@ type requestRulePatcher struct {
 func (p *requestRulePatcher) Visit(node *ast.Node) {
 	if identifier, ok := (*node).(*ast.IdentifierNode); ok {
 		switch identifier.Value {
-		case requestRuleTraceFunction, requestRuleTraceIntFunction:
+		case requestRuleTraceFunction, requestRuleTraceIntFunction, inputImageFeeFunction:
 			p.restrictedIdentifier = identifier.Value
+		}
+		return
+	}
+	// Walk is post-order, so renaming the fee's callee here is never
+	// mistaken for a user-written reserved identifier.
+	if sum, ok := (*node).(*ast.BinaryNode); ok && sum.Operator == "+" {
+		for _, term := range []ast.Node{sum.Left, sum.Right} {
+			if isInputImageFee(term) {
+				renameInputImageFee(term)
+			}
 		}
 		return
 	}
@@ -81,6 +92,15 @@ func (p *requestRulePatcher) Visit(node *ast.Node) {
 			multiplierNode,
 		},
 	})
+}
+
+func renameInputImageFee(node ast.Node) {
+	product := node.(*ast.BinaryNode)
+	for _, operand := range []ast.Node{product.Left, product.Right} {
+		if call, ok := operand.(*ast.CallNode); ok {
+			call.Callee.(*ast.IdentifierNode).Value = inputImageFeeFunction
+		}
+	}
 }
 
 func requestRuleNumber(node ast.Node) (float64, bool) {
@@ -125,36 +145,39 @@ var (
 
 // compileEnvPrototypeV1 is the v1 type-checking prototype used at compile time.
 var compileEnvPrototypeV1 = map[string]any{
-	"image_count": float64(1),
-	"p":           float64(0),
-	"c":           float64(0),
-	"len":         float64(0),
-	"cr":          float64(0),
-	"cc":          float64(0),
-	"cc1h":        float64(0),
-	"img":         float64(0),
-	"img_cr":      float64(0),
-	"img_o":       float64(0),
-	"ai":          float64(0),
-	"ao":          float64(0),
-	"tier":        func(string, float64) float64 { return 0 },
-	"fixed":       func(float64) float64 { return 0 },
-	"_trace":      func(int, bool, float64) float64 { return 1 },
-	"_trace_int":  func(int, bool, int) int { return 1 },
-	"header":      func(string) string { return "" },
-	"param":       func(string) any { return nil },
-	"u":           func(string) any { return nil },
-	"has":         func(any, string) bool { return false },
-	"hour":        func(string) int { return 0 },
-	"minute":      func(string) int { return 0 },
-	"weekday":     func(string) int { return 0 },
-	"month":       func(string) int { return 0 },
-	"day":         func(string) int { return 0 },
-	"max":         math.Max,
-	"min":         math.Min,
-	"abs":         math.Abs,
-	"ceil":        math.Ceil,
-	"floor":       math.Floor,
+	"image_count":  float64(1),
+	"image_px":     float64(0),
+	"input_images": float64(0),
+	"p":            float64(0),
+	"c":            float64(0),
+	"len":          float64(0),
+	"cr":           float64(0),
+	"cc":           float64(0),
+	"cc1h":         float64(0),
+	"img":          float64(0),
+	"img_cr":       float64(0),
+	"img_o":        float64(0),
+	"ai":           float64(0),
+	"ao":           float64(0),
+	"tier":         func(string, float64) float64 { return 0 },
+	"fixed":        func(float64) float64 { return 0 },
+	"_fee":         func(float64) float64 { return 0 },
+	"_trace":       func(int, bool, float64) float64 { return 1 },
+	"_trace_int":   func(int, bool, int) int { return 1 },
+	"header":       func(string) string { return "" },
+	"param":        func(string) any { return nil },
+	"u":            func(string) any { return nil },
+	"has":          func(any, string) bool { return false },
+	"hour":         func(string) int { return 0 },
+	"minute":       func(string) int { return 0 },
+	"weekday":      func(string) int { return 0 },
+	"month":        func(string) int { return 0 },
+	"day":          func(string) int { return 0 },
+	"max":          math.Max,
+	"min":          math.Min,
+	"abs":          math.Abs,
+	"ceil":         math.Ceil,
+	"floor":        math.Floor,
 }
 
 func getCompileEnv(version int) map[string]any {
@@ -258,7 +281,7 @@ func extractUsedVars(prog *vm.Program) map[string]bool {
 	ast.Find(node, func(n ast.Node) bool {
 		if id, ok := n.(*ast.IdentifierNode); ok {
 			switch id.Value {
-			case requestRuleTraceFunction, requestRuleTraceIntFunction:
+			case requestRuleTraceFunction, requestRuleTraceIntFunction, inputImageFeeFunction:
 				return false
 			}
 			vars[id.Value] = true

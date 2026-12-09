@@ -68,7 +68,7 @@ type PriceFieldProps = {
   invalid?: boolean
 }
 
-function PriceField({
+export function PriceField({
   label,
   hint,
   value,

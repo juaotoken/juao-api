@@ -91,6 +91,50 @@ func TestTryTieredSettleUsesFrozenRequestInput(t *testing.T) {
 	}
 }
 
+// Image facts measured from the upstream response replace the frozen request
+// estimate at settlement; without measurements the estimate stands.
+func TestTryTieredSettleUsesMeasuredImageFacts(t *testing.T) {
+	const exprStr = `(image_px <= 2610000 ? tier("low", fixed(0.30)) : tier("high", fixed(0.60))) * image_count + fixed(0.02) * input_images`
+	reservedPixels, reservedInputs, reservedCount := float64(billingexpr.DefaultImagePixels), 0, 1
+	newInfo := func() *relaycommon.RelayInfo {
+		return &relaycommon.RelayInfo{
+			TieredBillingSnapshot: &billingexpr.BillingSnapshot{
+				BillingMode:          "tiered_expr",
+				ExprString:           exprStr,
+				ExprHash:             billingexpr.ExprHashString(exprStr),
+				GroupRatio:           1,
+				QuotaPerUnit:         testQuotaPerUnit,
+				EstimatedImageCount:  &reservedCount,
+				EstimatedImagePixels: &reservedPixels,
+				EstimatedInputImages: &reservedInputs,
+			},
+			BillingRequestInput: &billingexpr.RequestInput{ImageCount: &reservedCount, ImagePixels: &reservedPixels, InputImages: &reservedInputs},
+		}
+	}
+
+	t.Run("measured low-tier image and two reference images", func(t *testing.T) {
+		info := newInfo()
+		info.UpdateImageFacts(1440*1440, 2)
+		ok, quota, result := TryTieredSettle(info, billingexpr.TokenParams{})
+		require.True(t, ok)
+		// $0.30 + 2 x $0.02 = $0.34 -> 170000 quota.
+		assert.Equal(t, 170000, quota)
+		require.NotNil(t, result)
+		assert.Equal(t, "low", result.MatchedTier)
+		require.NotNil(t, result.FixedPrice)
+		assert.Equal(t, 0.30, *result.FixedPrice)
+		require.NotNil(t, result.InputImages)
+		assert.Equal(t, 2, *result.InputImages)
+	})
+
+	t.Run("no measurement keeps the reserved 2K estimate", func(t *testing.T) {
+		ok, quota, result := TryTieredSettle(newInfo(), billingexpr.TokenParams{})
+		require.True(t, ok)
+		assert.Equal(t, 300000, quota)
+		assert.Equal(t, "high", result.MatchedTier)
+	})
+}
+
 func TestTryTieredSettleFallsBackToFrozenPreConsumeOnExprError(t *testing.T) {
 	relayInfo := &relaycommon.RelayInfo{
 		FinalPreConsumedQuota: 321,
