@@ -657,6 +657,13 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	}
 
 	if shouldFinalizeBilling {
+		// Archive only here, after winning the terminal-status CAS: a node that
+		// lost the race never copies, so no orphan copy is charged to storage.
+		if applyTaskVideoArchive(ctx, task) {
+			if _, err := task.UpdateWithStatus(model.TaskStatusSuccess); err != nil {
+				logger.LogError(ctx, fmt.Sprintf("task %s: save archived video link failed: %s", task.TaskID, err.Error()))
+			}
+		}
 		finalizeTerminalTask(ctx, adaptor, task, taskResult)
 	}
 

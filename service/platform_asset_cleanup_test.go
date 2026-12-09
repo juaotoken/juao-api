@@ -17,15 +17,33 @@ import (
 	"gorm.io/gorm"
 )
 
-// fakeAssetStorage records prefix deletions; failPrefixes simulates OSS errors.
+// fakeAssetStorage records uploads and prefix deletions; failPrefixes
+// simulates OSS delete errors and failPut simulates an upload error.
 type fakeAssetStorage struct {
 	mu           sync.Mutex
+	put          map[string][]byte
 	deleted      []string
 	failPrefixes map[string]bool
+	failPut      bool
 }
 
-func (f *fakeAssetStorage) Put(context.Context, string, io.Reader, int64, string) error { return nil }
-func (f *fakeAssetStorage) PublicURL(key string) string                                 { return "https://oss.test/" + key }
+func (f *fakeAssetStorage) Put(_ context.Context, key string, body io.Reader, _ int64, _ string) error {
+	if f.failPut {
+		return errors.New("simulated OSS upload failure")
+	}
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.put == nil {
+		f.put = map[string][]byte{}
+	}
+	f.put[key] = data
+	return nil
+}
+func (f *fakeAssetStorage) PublicURL(key string) string { return "https://oss.test/" + key }
 func (f *fakeAssetStorage) DeletePrefix(_ context.Context, prefix string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

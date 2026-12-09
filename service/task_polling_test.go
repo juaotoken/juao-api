@@ -3,6 +3,8 @@ package service
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -1143,4 +1145,153 @@ func TestSettleTaskCompletionSettlerIsFinal(t *testing.T) {
 	settled = settleTaskBillingOnComplete(context.Background(), &settlingPollingAdaptor{}, task, result)
 	assert.True(t, settled)
 	assert.Equal(t, 5000, task.Quota)
+}
+
+// dreaminaArchiveFixture seeds a channel-500 task for a dreamina-seedance
+// model, a fake OSS, and a stubbed video download, and returns the polling
+// inputs. The download is stubbed because the real downloader refuses
+// loopback addresses (SSRF protection), which rules out an httptest server.
+type dreaminaArchiveFixture struct {
+	task      *model.Task
+	channel   *model.Channel
+	adaptor   *sanitizingPollingAdaptor
+	storage   *fakeAssetStorage
+	downloads []string
+}
+
+const dreaminaUpstreamURL = "https://ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com/dreamina-seedance-2-0/v.mp4?X-Tos-Expires=86400"
+
+func newDreaminaArchiveFixture(t *testing.T, userID int, modelName string, video []byte) *dreaminaArchiveFixture {
+	t.Helper()
+	truncate(t)
+	seedUser(t, userID, 10_000)
+	seedToken(t, userID, userID, fmt.Sprintf("sk-archive-%d", userID), 10_000)
+	fixture := &dreaminaArchiveFixture{
+		channel: &model.Channel{Id: userID, Type: constant.ChannelTypeVolcVideo, Name: "volcvideo", Key: "sk-test", Status: common.ChannelStatusEnabled},
+		storage: useFakeAssetStorage(t),
+	}
+	task := makeTask(userID, userID, 0, userID, BillingSourceWallet, 0)
+	task.TaskID = fmt.Sprintf("task_archive_%d", userID)
+	task.Action = constant.TaskActionTextToVideo
+	task.Properties.OriginModelName = modelName
+	task.PrivateData.UpstreamTaskID = fmt.Sprintf("upstream_archive_%d", userID)
+	require.NoError(t, model.DB.Create(task).Error)
+	fixture.task = task
+	// The volcvideo adaptor's sanitizer flattens the poll body to the video
+	// fields, so the stored snapshot carries result_url at the top level.
+	fixture.adaptor = &sanitizingPollingAdaptor{
+		scriptedPollingAdaptor: scriptedPollingAdaptor{
+			statusCode: http.StatusOK,
+			body:       []byte(`{"code":"success","data":{"status":"SUCCESS","result_url":"` + dreaminaUpstreamURL + `"}}`),
+			parse:      &relaycommon.TaskInfo{Status: string(model.TaskStatusSuccess), Url: dreaminaUpstreamURL},
+		},
+		sanitized: []byte(`{"status":"SUCCESS","resolution":"480p","result_url":"` + dreaminaUpstreamURL + `"}`),
+	}
+
+	previousDownload := downloadTaskVideo
+	downloadTaskVideo = func(_ context.Context, rawURL string, maxBytes int64) ([]byte, string, error) {
+		fixture.downloads = append(fixture.downloads, rawURL)
+		if int64(len(video)) > maxBytes {
+			return nil, "", errors.New("source file is larger than the remaining storage quota")
+		}
+		return video, "video/mp4", nil
+	}
+	t.Cleanup(func() { downloadTaskVideo = previousDownload })
+	return fixture
+}
+
+func (f *dreaminaArchiveFixture) poll(t *testing.T) model.Task {
+	t.Helper()
+	upstreamID := f.task.GetUpstreamTaskID()
+	require.NoError(t, updateVideoSingleTask(context.Background(), f.adaptor, f.channel, upstreamID, map[string]*model.Task{upstreamID: f.task}))
+	var persisted model.Task
+	require.NoError(t, model.DB.First(&persisted, f.task.ID).Error)
+	return persisted
+}
+
+func userAssets(t *testing.T, userID int) []model.PlatformAsset {
+	t.Helper()
+	var assets []model.PlatformAsset
+	require.NoError(t, model.DB.Where("user_id = ?", userID).Find(&assets).Error)
+	return assets
+}
+
+// TestDreaminaTaskVideoIsArchivedToOwnersAssetLibrary pins the archive
+// contract: the finished video is copied into the task owner's asset library,
+// counted against that owner's storage, and the task (both the result URL and
+// the stored snapshot) points at the archived copy instead of the upstream
+// link that expires after 24 hours.
+func TestDreaminaTaskVideoIsArchivedToOwnersAssetLibrary(t *testing.T) {
+	video := []byte("fake-mp4-bytes")
+	fixture := newDreaminaArchiveFixture(t, 701, "dreamina-seedance-2-0-260128-max", video)
+
+	persisted := fixture.poll(t)
+
+	assets := userAssets(t, 701)
+	require.Len(t, assets, 1)
+	asset := assets[0]
+	assert.Equal(t, model.PlatformAssetStatusActive, asset.Status)
+	assert.Equal(t, "Video", asset.AssetType)
+	assert.Equal(t, int64(len(video)), asset.SizeBytes)
+	assert.True(t, strings.HasPrefix(asset.ObjectKey, "assets/701/"+asset.LogicalID+"/"), asset.ObjectKey)
+	assert.Equal(t, video, fixture.storage.put[asset.ObjectKey])
+
+	used, err := model.GetUserAssetUsedBytes(701)
+	require.NoError(t, err)
+	assert.Equal(t, int64(len(video)), used)
+
+	archivedURL := "https://oss.test/" + asset.ObjectKey
+	assert.EqualValues(t, model.TaskStatusSuccess, persisted.Status)
+	assert.Equal(t, archivedURL, persisted.PrivateData.ResultURL)
+	assert.NotContains(t, string(persisted.Data), "volces.com")
+	assert.Contains(t, string(persisted.Data), archivedURL)
+	assert.Equal(t, []string{dreaminaUpstreamURL}, fixture.downloads)
+}
+
+func TestDreaminaTaskVideoArchiveFallsBackToUpstreamURL(t *testing.T) {
+	t.Run("the owner's asset storage is full", func(t *testing.T) {
+		fixture := newDreaminaArchiveFixture(t, 702, "dreamina-seedance-2-5-260628-max", []byte("0123456789"))
+		require.NoError(t, model.SetUserAssetQuotaBytes(702, 4))
+
+		persisted := fixture.poll(t)
+
+		assert.EqualValues(t, model.TaskStatusSuccess, persisted.Status)
+		assert.Equal(t, dreaminaUpstreamURL, persisted.PrivateData.ResultURL)
+		assert.Empty(t, userAssets(t, 702))
+		assert.Empty(t, fixture.storage.put)
+	})
+
+	t.Run("the OSS upload fails", func(t *testing.T) {
+		fixture := newDreaminaArchiveFixture(t, 703, "dreamina-seedance-2-0-260128-max", []byte("video"))
+		fixture.storage.failPut = true
+
+		persisted := fixture.poll(t)
+
+		assert.EqualValues(t, model.TaskStatusSuccess, persisted.Status)
+		assert.Equal(t, dreaminaUpstreamURL, persisted.PrivateData.ResultURL)
+		assert.Empty(t, userAssets(t, 703), "a failed upload must release its quota reservation")
+	})
+}
+
+func TestTaskVideoIsNotArchived(t *testing.T) {
+	t.Run("the model is not a dreamina-seedance model", func(t *testing.T) {
+		fixture := newDreaminaArchiveFixture(t, 704, "doubao-seedance-2-5", []byte("video"))
+
+		persisted := fixture.poll(t)
+
+		assert.Equal(t, dreaminaUpstreamURL, persisted.PrivateData.ResultURL)
+		assert.Empty(t, fixture.downloads)
+		assert.Empty(t, userAssets(t, 704))
+	})
+
+	t.Run("another node already finished the task", func(t *testing.T) {
+		fixture := newDreaminaArchiveFixture(t, 705, "dreamina-seedance-2-0-260128-max", []byte("video"))
+		require.NoError(t, model.DB.Model(&model.Task{}).Where("id = ?", fixture.task.ID).
+			Update("status", model.TaskStatusSuccess).Error)
+
+		fixture.poll(t)
+
+		assert.Empty(t, fixture.downloads, "only the node that wins the SUCCESS transition archives")
+		assert.Empty(t, userAssets(t, 705))
+	})
 }
