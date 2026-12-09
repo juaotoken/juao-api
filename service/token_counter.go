@@ -401,12 +401,13 @@ func CountAudioTokenOutput(audioBase64 string, audioFormat string) (int, error) 
 	return common.QuotaFromFloat(duration / 60 * 200 / 0.24), nil
 }
 
-// CountTextToken 统计文本的token数量，仅OpenAI模型使用tokenizer，其余模型使用估算
+// CountTextToken 统计文本的token数量，仅OpenAI模型使用tokenizer，其余模型使用估算。
+// 超过 maxTokenizerTextBytes 的文本也改用估算，避免 tiktoken 在超长无空格文本上二次方耗时。
 func CountTextToken(text string, model string) int {
 	if text == "" {
 		return 0
 	}
-	if common.IsOpenAITextModel(model) {
+	if common.IsOpenAITextModel(model) && len(text) <= maxTokenizerTextBytes {
 		tokenEncoder := getTokenEncoder(model)
 		return getTokenNum(tokenEncoder, text)
 	} else {

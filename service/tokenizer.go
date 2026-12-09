@@ -8,6 +8,11 @@ import (
 	"github.com/tiktoken-go/tokenizer/codec"
 )
 
+// maxTokenizerTextBytes caps the text CountTextToken hands to tiktoken. Its
+// BPE merge is quadratic in the length of a single regex piece, so a few MiB
+// without spaces can pin a CPU core for days; longer text uses the estimator.
+const maxTokenizerTextBytes = 256 << 10
+
 // tokenEncoderMap won't grow after initialization
 var defaultTokenEncoder tokenizer.Codec
 
