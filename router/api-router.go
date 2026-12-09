@@ -336,6 +336,16 @@ func SetApiRouter(router *gin.Engine) {
 		logRoute.GET("/self", middleware.UserAuth(), controller.GetUserLogs)
 		logRoute.GET("/self/search", middleware.UserAuth(), middleware.SearchRateLimit(), controller.SearchUserLogs)
 
+		exportRoute := apiRouter.Group("/export")
+		exportRoute.Use(middleware.UserAuth())
+		{
+			exportRoute.POST("/logs", middleware.ExportRateLimit(), controller.CreateLogExportTask)
+			exportRoute.GET("/tasks", controller.ListExportTasks)
+			exportRoute.GET("/tasks/:id", controller.GetExportTask)
+			exportRoute.GET("/tasks/:id/download", controller.DownloadExportTask)
+			exportRoute.DELETE("/tasks/:id", controller.DeleteExportTask)
+		}
+
 		systemTaskRoute := apiRouter.Group("/system-task")
 		systemTaskRoute.Use(middleware.RootAuth())
 		{

@@ -252,3 +252,9 @@ func SearchRateLimit() func(c *gin.Context) {
 	}
 	return userRateLimitFactory(common.SearchRateLimitNum, common.SearchRateLimitDuration, "SR")
 }
+
+// ExportRateLimit returns a per-user rate limiter for log export submission.
+// Configurable via EXPORT_RATE_LIMIT / EXPORT_RATE_LIMIT_DURATION.
+func ExportRateLimit() func(c *gin.Context) {
+	return userRateLimitFactory(common.ExportRateLimitNum, common.ExportRateLimitDuration, "EX")
+}

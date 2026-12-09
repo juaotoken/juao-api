@@ -245,6 +245,11 @@ var (
 	SearchRateLimitEnable         = true
 	SearchRateLimitNum            = 10
 	SearchRateLimitDuration int64 = 60
+
+	// Per-user log export submit limit. Exports are heavy background reads, so
+	// submitting is throttled independently of the queue-depth cap.
+	ExportRateLimitNum            = 5
+	ExportRateLimitDuration int64 = 60
 )
 
 var RateLimitKeyExpirationDuration = 20 * time.Minute

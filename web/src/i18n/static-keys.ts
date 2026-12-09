@@ -822,4 +822,25 @@ export const STATIC_I18N_KEYS = [
   'Vendor name and icon must not exceed 128 characters.',
   'Shown',
   'Not shown',
+  // Log export status labels (rendered through t() by status key).
+  
+  'Export pending',
+  'Exporting',
+  'Completed',
+  'Expired',
+  // Log export page and file-size units.
+  'File name',
+  'File size',
+  'Expires At',
+  'No export tasks',
+  'Export task deleted',
+  'Failed to delete export task',
+  'Failed to get download link',
+  'Export logs to download center',
+  'Export task submitted, please check the download center',
+  'Failed to create export task',
+  'B',
+  'KB',
+  'MB',
+  'GB',
 ] as const

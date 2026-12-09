@@ -629,14 +629,15 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 
 const logSearchCountLimit = 10000
 
-// GetUserLogs 查询某用户自己的日志。hideRetriedErrors 为真时只保留每个请求的
-// 最终结果（见 excludeRetriedErrorLogs），普通用户走这条；管理员查自己的日志不隐藏。
-func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, startIdx int, num int, group string, requestId string, upstreamRequestId string, quotaFilter string, hideRetriedErrors bool) (logs []*Log, total int64, err error) {
-	var tx *gorm.DB
+// applyUserLogConditions builds the shared filter chain for a user's own logs.
+// List, count, and export paging all use it so an export always matches what
+// the usage-logs page shows for the same filters.
+func applyUserLogConditions(tx *gorm.DB, userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, group string, requestId string, upstreamRequestId string, quotaFilter string, hideRetriedErrors bool) (*gorm.DB, error) {
+	var err error
 	if logType == LogTypeUnknown {
-		tx = LOG_DB.Where("logs.user_id = ?", userId)
+		tx = tx.Where("logs.user_id = ?", userId)
 	} else {
-		tx = LOG_DB.Where("logs.user_id = ? and logs.type = ?", userId, logType)
+		tx = tx.Where("logs.user_id = ? and logs.type = ?", userId, logType)
 	}
 	tx = applyLogQuotaFilter(tx, logType, quotaFilter)
 	if hideRetriedErrors && (logType == LogTypeUnknown || logType == LogTypeError) {
@@ -644,7 +645,7 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 	}
 
 	if tx, err = applyExplicitLogTextFilter(tx, "logs.model_name", modelName); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	if tokenName != "" {
 		tx = tx.Where("logs.token_name = ?", tokenName)
@@ -664,6 +665,16 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 	if group != "" {
 		tx = tx.Where("logs."+logGroupCol+" = ?", group)
 	}
+	return tx, nil
+}
+
+// GetUserLogs 查询某用户自己的日志。hideRetriedErrors 为真时只保留每个请求的
+// 最终结果（见 excludeRetriedErrorLogs），普通用户走这条；管理员查自己的日志不隐藏。
+func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, startIdx int, num int, group string, requestId string, upstreamRequestId string, quotaFilter string, hideRetriedErrors bool) (logs []*Log, total int64, err error) {
+	tx, err := applyUserLogConditions(LOG_DB, userId, logType, startTimestamp, endTimestamp, modelName, tokenName, group, requestId, upstreamRequestId, quotaFilter, hideRetriedErrors)
+	if err != nil {
+		return nil, 0, err
+	}
 	err = tx.Model(&Log{}).Limit(logSearchCountLimit).Count(&total).Error
 	if err != nil {
 		common.SysError("failed to count user logs: " + err.Error())
@@ -681,6 +692,62 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 
 	formatUserLogs(logs, startIdx)
 	return logs, total, err
+}
+
+// CountUserLogs returns the row count for the same filters as GetUserLogs,
+// without the list-search cap, so an export can compute progress once instead
+// of re-counting on every page.
+func CountUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, group string, requestId string, upstreamRequestId string, quotaFilter string, hideRetriedErrors bool) (int64, error) {
+	tx, err := applyUserLogConditions(LOG_DB, userId, logType, startTimestamp, endTimestamp, modelName, tokenName, group, requestId, upstreamRequestId, quotaFilter, hideRetriedErrors)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	if err := tx.Model(&Log{}).Count(&total).Error; err != nil {
+		common.SysError("failed to count user logs for export: " + err.Error())
+		return 0, errors.New("查询日志失败")
+	}
+	return total, nil
+}
+
+// LogExportCursor is the position of an export page. MySQL/PostgreSQL page by
+// id (AfterID) so deep exports stay cheap; ClickHouse has no meaningful auto
+// id, so it pages by Offset instead.
+type LogExportCursor struct {
+	AfterID int64
+	Offset  int
+}
+
+// GetUserLogsPage reads one page of a user's logs for export. The first call
+// passes the zero cursor; every later call passes the returned next cursor.
+//
+// On MySQL/PostgreSQL paging is keyset by id, which stays O(page size) on the
+// id index no matter how deep the export goes. OFFSET would make a
+// multi-million-row user scan the whole range on every page and compete with
+// relay writes.
+func GetUserLogsPage(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, group string, requestId string, upstreamRequestId string, quotaFilter string, hideRetriedErrors bool, cursor LogExportCursor, num int) ([]*Log, LogExportCursor, error) {
+	tx, err := applyUserLogConditions(LOG_DB, userId, logType, startTimestamp, endTimestamp, modelName, tokenName, group, requestId, upstreamRequestId, quotaFilter, hideRetriedErrors)
+	if err != nil {
+		return nil, cursor, err
+	}
+	var logs []*Log
+	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
+		err = tx.Order(clickHouseLogOrder("logs.")).Limit(num).Offset(cursor.Offset).Find(&logs).Error
+		cursor.Offset += len(logs)
+	} else {
+		if cursor.AfterID > 0 {
+			tx = tx.Where("logs.id < ?", cursor.AfterID)
+		}
+		err = tx.Order("logs.id desc").Limit(num).Find(&logs).Error
+		if len(logs) > 0 {
+			cursor.AfterID = int64(logs[len(logs)-1].Id)
+		}
+	}
+	if err != nil {
+		common.SysError("failed to page user logs for export: " + err.Error())
+		return nil, cursor, errors.New("查询日志失败")
+	}
+	return logs, cursor, nil
 }
 
 type Stat struct {

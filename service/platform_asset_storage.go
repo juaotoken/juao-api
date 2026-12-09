@@ -36,6 +36,9 @@ type AssetStorage interface {
 	// and anonymously downloadable by version id.
 	DeletePrefix(ctx context.Context, prefix string) error
 	PublicURL(key string) string
+	// PresignGet returns a time-limited download URL for an object that must
+	// not be publicly enumerable (export files contain user log details).
+	PresignGet(ctx context.Context, key string, expires time.Duration) (string, error)
 }
 
 var ErrAssetStorageDisabled = errors.New("asset storage is not configured (OSS_BUCKET / OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET)")
@@ -67,16 +70,19 @@ func InitAssetStorage(cfg AssetOSSConfig) error {
 		assetStorage = nil
 		return nil
 	}
-	sdkCfg := oss.LoadDefaultConfig().
-		WithCredentialsProvider(credentials.NewStaticCredentialsProvider(cfg.AccessKeyID, cfg.AccessKeySecret)).
-		WithUseInternalEndpoint(cfg.UseInternal)
-	if cfg.Region != "" {
-		sdkCfg = sdkCfg.WithRegion(cfg.Region)
+	newClient := func(endpoint string) *oss.Client {
+		sdkCfg := oss.LoadDefaultConfig().
+			WithCredentialsProvider(credentials.NewStaticCredentialsProvider(cfg.AccessKeyID, cfg.AccessKeySecret)).
+			WithUseInternalEndpoint(cfg.UseInternal)
+		if cfg.Region != "" {
+			sdkCfg = sdkCfg.WithRegion(cfg.Region)
+		}
+		if endpoint != "" {
+			sdkCfg = sdkCfg.WithEndpoint(endpoint)
+		}
+		return oss.NewClient(sdkCfg)
 	}
-	if cfg.Endpoint != "" {
-		sdkCfg = sdkCfg.WithEndpoint(cfg.Endpoint)
-	}
-	client := oss.NewClient(sdkCfg)
+	client := newClient(cfg.Endpoint)
 	publicBase := strings.TrimSuffix(cfg.PublicBase, "/")
 	if publicBase == "" {
 		publicBase = "https://" + cfg.Bucket + "." + strings.TrimPrefix(cfg.Endpoint, "https://")
@@ -85,15 +91,39 @@ func InitAssetStorage(cfg AssetOSSConfig) error {
 		}
 	}
 	storage := &ossAssetStorage{client: client, bucket: cfg.Bucket, publicBase: publicBase}
+	// Uploads may go over the internal endpoint while downloads must reach the
+	// browser, so presigning gets its own public-endpoint client. The SDK uses
+	// cfg.Endpoint verbatim when set, so OSS_USE_INTERNAL alone is not enough.
+	if publicEndpoint := publicOSSEndpoint(publicBase, cfg.Region); publicEndpoint != "" && publicEndpoint != strings.TrimSuffix(cfg.Endpoint, "/") {
+		storage.presignClient = newClient(publicEndpoint)
+	}
 	assetStorage = storage
 	assetPublicBase = publicBase
 	return nil
 }
 
+// publicOSSEndpoint derives the regional public endpoint ("https://oss-<region>
+// .aliyuncs.com") from the bucket's public base URL, so presigned links point at
+// a host a browser can reach. Returns "" when the base is not a default OSS
+// domain and no region is known (for example a CDN domain).
+func publicOSSEndpoint(publicBase, region string) string {
+	if parsed, err := url.Parse(publicBase); err == nil && parsed.Host != "" {
+		host := parsed.Host
+		if idx := strings.Index(host, ".oss-"); idx > 0 {
+			return parsed.Scheme + "://" + host[idx+1:]
+		}
+	}
+	if region != "" {
+		return "https://oss-" + region + ".aliyuncs.com"
+	}
+	return ""
+}
+
 type ossAssetStorage struct {
-	client     *oss.Client
-	bucket     string
-	publicBase string
+	client        *oss.Client
+	presignClient *oss.Client
+	bucket        string
+	publicBase    string
 }
 
 // Put streams the body to OSS with a single PutObject call, so a large video
@@ -146,6 +176,26 @@ func (s *ossAssetStorage) DeletePrefix(ctx context.Context, prefix string) error
 
 func (s *ossAssetStorage) PublicURL(key string) string {
 	return s.publicBase + "/" + key
+}
+
+// PresignGet signs a GET for the object so download links expire instead of
+// exposing a permanent public URL. Presigning uses a client built on the public
+// endpoint: the bucket's own endpoint may be the internal one, and a browser
+// cannot reach it (and rewriting only the host afterwards would invalidate the
+// signature).
+func (s *ossAssetStorage) PresignGet(ctx context.Context, key string, expires time.Duration) (string, error) {
+	client := s.presignClient
+	if client == nil {
+		client = s.client
+	}
+	result, err := client.Presign(ctx, &oss.GetObjectRequest{
+		Bucket: oss.Ptr(s.bucket),
+		Key:    oss.Ptr(key),
+	}, oss.PresignExpires(expires))
+	if err != nil {
+		return "", fmt.Errorf("presign %s: %w", key, err)
+	}
+	return result.URL, nil
 }
 
 func AssetObjectKey(userID int, logicalID, fileName string) string {

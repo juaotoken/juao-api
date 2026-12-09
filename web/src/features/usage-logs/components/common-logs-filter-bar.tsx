@@ -39,6 +39,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { ExportLogsButton } from '@/features/export/components/export-logs-button'
 import { getGroups } from '@/features/users/api'
 import { useMediaQuery } from '@/hooks'
 import { getUserGroups } from '@/lib/api'
@@ -338,6 +339,17 @@ export function CommonLogsFilterBar<TData>(
     </Tooltip>
   )
 
+  const exportButton = (
+    <ExportLogsButton filters={filters} logType={logType} />
+  )
+
+  const actionGroup = (
+    <>
+      {exportButton}
+      {sensitiveToggle}
+    </>
+  )
+
   const dateRangeFilter = (
     <LogsFilterField wide>
       <CompactDateTimeRangePicker
@@ -535,7 +547,7 @@ export function CommonLogsFilterBar<TData>(
       table={props.table}
       compactMobile
       stats={statsBar}
-      actionStart={sensitiveToggle}
+      actionStart={actionGroup}
       primaryFilters={
         <>
           {dateRangeFilter}

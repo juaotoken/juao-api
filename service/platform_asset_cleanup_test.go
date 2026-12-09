@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -44,6 +45,9 @@ func (f *fakeAssetStorage) Put(_ context.Context, key string, body io.Reader, _ 
 	return nil
 }
 func (f *fakeAssetStorage) PublicURL(key string) string { return "https://oss.test/" + key }
+func (f *fakeAssetStorage) PresignGet(_ context.Context, key string, _ time.Duration) (string, error) {
+	return "https://oss.test/presigned/" + key, nil
+}
 func (f *fakeAssetStorage) DeletePrefix(_ context.Context, prefix string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
