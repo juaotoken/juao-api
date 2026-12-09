@@ -1157,6 +1157,9 @@ type dreaminaArchiveFixture struct {
 	adaptor   *sanitizingPollingAdaptor
 	storage   *fakeAssetStorage
 	downloads []string
+	// statusSeenDuringDownload is the task status stored in the database
+	// while the video was being downloaded.
+	statusSeenDuringDownload model.TaskStatus
 }
 
 const dreaminaUpstreamURL = "https://ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com/dreamina-seedance-2-0/v.mp4?X-Tos-Expires=86400"
@@ -1191,6 +1194,10 @@ func newDreaminaArchiveFixture(t *testing.T, userID int, modelName string, video
 	previousDownload := downloadTaskVideo
 	downloadTaskVideo = func(_ context.Context, rawURL string, maxBytes int64) ([]byte, string, error) {
 		fixture.downloads = append(fixture.downloads, rawURL)
+		var stored model.Task
+		if err := model.DB.First(&stored, fixture.task.ID).Error; err == nil {
+			fixture.statusSeenDuringDownload = stored.Status
+		}
 		if int64(len(video)) > maxBytes {
 			return nil, "", errors.New("source file is larger than the remaining storage quota")
 		}
@@ -1246,6 +1253,9 @@ func TestDreaminaTaskVideoIsArchivedToOwnersAssetLibrary(t *testing.T) {
 	assert.NotContains(t, string(persisted.Data), "volces.com")
 	assert.Contains(t, string(persisted.Data), archivedURL)
 	assert.Equal(t, []string{dreaminaUpstreamURL}, fixture.downloads)
+	// Clients stop polling at SUCCESS and keep that URL, so SUCCESS must
+	// not become visible while the task still carries the expiring link.
+	assert.EqualValues(t, model.TaskStatusInProgress, fixture.statusSeenDuringDownload)
 }
 
 func TestDreaminaTaskVideoArchiveFallsBackToUpstreamURL(t *testing.T) {
@@ -1291,7 +1301,10 @@ func TestTaskVideoIsNotArchived(t *testing.T) {
 
 		fixture.poll(t)
 
-		assert.Empty(t, fixture.downloads, "only the node that wins the SUCCESS transition archives")
-		assert.Empty(t, userAssets(t, 705))
+		require.Len(t, fixture.storage.put, 1, "the losing poll archived before its CAS")
+		assert.Empty(t, userAssets(t, 705), "a node that loses the SUCCESS transition must not leave a copy charged to storage")
+		for key := range fixture.storage.put {
+			assert.Contains(t, fixture.storage.deleted, key[:strings.LastIndex(key, "/")+1], "the uploaded copy must be deleted")
+		}
 	})
 }

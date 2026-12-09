@@ -40,33 +40,33 @@ func shouldArchiveTaskVideo(task *model.Task) bool {
 // expires under the user's asset retention. It reserves the quota before
 // uploading and releases the reservation on any failure, exactly like a URL
 // import, so a failure never leaves storage charged.
-func archiveTaskVideo(ctx context.Context, task *model.Task, sourceURL string) (string, error) {
+func archiveTaskVideo(ctx context.Context, task *model.Task, sourceURL string) (*model.PlatformAsset, error) {
 	if GetAssetStorage() == nil {
-		return "", ErrAssetStorageDisabled
+		return nil, ErrAssetStorageDisabled
 	}
 	userID := task.UserId
 	quotaBytes, _, err := model.GetUserAssetQuotaBytes(userID)
 	if err != nil {
-		return "", fmt.Errorf("read asset quota: %w", err)
+		return nil, fmt.Errorf("read asset quota: %w", err)
 	}
 	usedBytes, err := model.GetUserAssetUsedBytes(userID)
 	if err != nil {
-		return "", fmt.Errorf("read asset usage: %w", err)
+		return nil, fmt.Errorf("read asset usage: %w", err)
 	}
 	if quotaBytes-usedBytes <= 0 {
-		return "", errors.New("asset storage is full")
+		return nil, errors.New("asset storage is full")
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, taskVideoArchiveTimeout)
 	defer cancel()
 	data, contentType, err := downloadTaskVideo(ctx, sourceURL, quotaBytes-usedBytes)
 	if err != nil {
-		return "", fmt.Errorf("download video: %w", err)
+		return nil, fmt.Errorf("download video: %w", err)
 	}
 
 	group, err := model.FindOrCreatePlatformAssetGroup(userID, archivedTaskVideoGroupName)
 	if err != nil {
-		return "", fmt.Errorf("resolve asset group: %w", err)
+		return nil, fmt.Errorf("resolve asset group: %w", err)
 	}
 	fileName := task.TaskID + ".mp4"
 	asset := &model.PlatformAsset{
@@ -80,40 +80,57 @@ func archiveTaskVideo(ctx context.Context, task *model.Task, sourceURL string) (
 	}
 	reserved, err := model.ReservePlatformAsset(asset, quotaBytes)
 	if err != nil {
-		return "", fmt.Errorf("reserve asset: %w", err)
+		return nil, fmt.Errorf("reserve asset: %w", err)
 	}
 	if !reserved {
-		return "", errors.New("asset storage is full")
+		return nil, errors.New("asset storage is full")
 	}
 	storedURL, err := StoreAssetBytes(ctx, userID, asset.LogicalID, fileName, contentType, data)
 	if err != nil {
 		_ = model.DeletePlatformAssetByID(asset.ID)
-		return "", fmt.Errorf("upload video: %w", err)
+		return nil, fmt.Errorf("upload video: %w", err)
 	}
-	objectKey := AssetObjectKey(userID, asset.LogicalID, fileName)
-	if err = model.ActivatePlatformAsset(asset.ID, objectKey, contentType, storedURL); err != nil {
+	asset.ObjectKey = AssetObjectKey(userID, asset.LogicalID, fileName)
+	if err = model.ActivatePlatformAsset(asset.ID, asset.ObjectKey, contentType, storedURL); err != nil {
 		_ = DeletePlatformAssetFiles(ctx, userID, asset.LogicalID)
 		_ = model.DeletePlatformAssetByID(asset.ID)
-		return "", fmt.Errorf("activate asset: %w", err)
+		return nil, fmt.Errorf("activate asset: %w", err)
 	}
-	return storedURL, nil
+	asset.Status = model.PlatformAssetStatusActive
+	asset.SourceURL = storedURL
+	return asset, nil
+}
+
+// discardTaskVideoArchive removes an archived copy whose task was finished
+// by another poll. The OSS files go first, mirroring asset deletion, so a
+// storage error leaves the row for the hourly asset cleanup to retry instead
+// of orphaning a public file.
+func discardTaskVideoArchive(ctx context.Context, asset *model.PlatformAsset) {
+	if err := DeletePlatformAssetFiles(ctx, asset.UserID, asset.LogicalID); err != nil {
+		logger.LogWarn(ctx, fmt.Sprintf("discard archived video %s: delete files failed: %v", asset.LogicalID, err))
+		return
+	}
+	if err := model.DeletePlatformAssetByID(asset.ID); err != nil {
+		logger.LogWarn(ctx, fmt.Sprintf("discard archived video %s: delete record failed: %v", asset.LogicalID, err))
+	}
 }
 
 // applyTaskVideoArchive replaces an archivable task's upstream video link with
 // its asset-library copy, in both the private result URL and the snapshot the
-// user reads, and reports whether the task changed. A failure is logged and
-// the task keeps the upstream link: the video was generated and paid for, so
-// the task must still succeed.
-func applyTaskVideoArchive(ctx context.Context, task *model.Task) bool {
+// user reads, and returns the created asset (nil when nothing was archived).
+// A failure is logged and the task keeps the upstream link: the video was
+// generated and paid for, so the task must still succeed.
+func applyTaskVideoArchive(ctx context.Context, task *model.Task) *model.PlatformAsset {
 	sourceURL := task.PrivateData.ResultURL
 	if !shouldArchiveTaskVideo(task) || !strings.HasPrefix(sourceURL, "http") {
-		return false
+		return nil
 	}
-	archivedURL, err := archiveTaskVideo(ctx, task, sourceURL)
+	asset, err := archiveTaskVideo(ctx, task, sourceURL)
 	if err != nil {
 		logger.LogWarn(ctx, fmt.Sprintf("task %s: keep upstream video link, archive to asset library failed: %v", task.TaskID, err))
-		return false
+		return nil
 	}
+	archivedURL := asset.SourceURL
 	task.PrivateData.ResultURL = archivedURL
 	var snapshot map[string]any
 	if len(task.Data) > 0 && common.Unmarshal(task.Data, &snapshot) == nil {
@@ -124,5 +141,5 @@ func applyTaskVideoArchive(ctx context.Context, task *model.Task) bool {
 			}
 		}
 	}
-	return true
+	return asset
 }

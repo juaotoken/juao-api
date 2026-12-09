@@ -637,6 +637,13 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		task.Progress = taskResult.Progress
 	}
 
+	// Archive before SUCCESS is stored: clients stop polling at SUCCESS and
+	// keep the URL they read then, so it must already be the permanent copy.
+	var archived *model.PlatformAsset
+	if task.Status == model.TaskStatusSuccess && snap.Status != model.TaskStatusSuccess {
+		archived = applyTaskVideoArchive(ctx, task)
+	}
+
 	isDone := task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure
 	if isDone && snap.Status != task.Status {
 		won, err := task.UpdateWithStatus(snap.Status)
@@ -646,6 +653,10 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		} else if !won {
 			logger.LogWarn(ctx, fmt.Sprintf("Task %s CAS lost or no-op update, skip billing", task.TaskID))
 			shouldFinalizeBilling = false
+		}
+		if (err != nil || !won) && archived != nil {
+			// Another poll owns this task; drop our copy so it is not charged.
+			discardTaskVideoArchive(ctx, archived)
 		}
 	} else if !snap.Equal(task.Snapshot()) {
 		if _, err := task.UpdateWithStatus(snap.Status); err != nil {
@@ -657,13 +668,6 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	}
 
 	if shouldFinalizeBilling {
-		// Archive only here, after winning the terminal-status CAS: a node that
-		// lost the race never copies, so no orphan copy is charged to storage.
-		if applyTaskVideoArchive(ctx, task) {
-			if _, err := task.UpdateWithStatus(model.TaskStatusSuccess); err != nil {
-				logger.LogError(ctx, fmt.Sprintf("task %s: save archived video link failed: %s", task.TaskID, err.Error()))
-			}
-		}
 		finalizeTerminalTask(ctx, adaptor, task, taskResult)
 	}
 
