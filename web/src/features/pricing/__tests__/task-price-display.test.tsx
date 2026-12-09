@@ -664,3 +664,32 @@ it('shows provider count, price range and missing-price status in both list and 
   expect(screen.getByText('0.4 – 0.8/s')).toBeVisible()
   expect(screen.getByText('$0.4 – $0.8')).toBeVisible()
 })
+
+it('renders seedream pixel tiers and the reference-image fee as a price table', () => {
+  const expression =
+    '(image_px <= 2610000 ? tier("P≤2.61M", fixed(0.13)) : image_px <= 4630000 ? tier("2.61M<P≤4.63M", fixed(0.23)) : tier("P>4.63M", fixed(0.52))) * image_count + fixed(0.05) * input_images'
+  render(
+    <DynamicPricingBreakdown
+      billingExpr={expression}
+      matchedTierLabel='2.61M<P≤4.63M'
+      matchedBillingUnit='request'
+      matchedFixedPrice={0.23}
+    />
+  )
+  expect(
+    screen.queryByText('Special billing expression')
+  ).not.toBeInTheDocument()
+  expect(screen.queryByText(expression)).not.toBeInTheDocument()
+  expect(screen.getAllByText('Price per image').length).toBeGreaterThan(0)
+  expect(screen.getAllByText('Reference image price').length).toBeGreaterThan(0)
+  expect(screen.getAllByText('$0.23/image').length).toBeGreaterThan(0)
+  expect(screen.getAllByText('$0.05/image').length).toBeGreaterThan(0)
+  expect(
+    screen.getAllByText('Output image pixels ≤ 2.61M').length
+  ).toBeGreaterThan(0)
+  expect(
+    screen.getAllByText('Output image pixels ≤ 4.63M').length
+  ).toBeGreaterThan(0)
+  expect(screen.getAllByText('P>4.63M').length).toBeGreaterThan(0)
+  expect(screen.getAllByText('Matched').length).toBeGreaterThan(0)
+})

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { BillingUsageSchema } from '../../types'
-import { compileBillingExpression } from './parser'
+import { compileBillingExpression, inputImageFeeCall } from './parser'
 import { evaluateBillingCondition } from './runtime'
 import {
   TOKEN_VARIABLES,
@@ -29,13 +29,15 @@ import {
 } from './types'
 
 export type TokenTierCondition = {
-  var: 'p' | 'c' | 'len'
+  var: 'p' | 'c' | 'len' | 'image_px'
   op: '<' | '<=' | '>' | '>='
   value: number
 }
 export type TokenTier = {
   conditionText?: string
   imageCount?: boolean
+  /** USD per reference image, added on top of the tier price. */
+  inputImageFee?: number
   billingUnit?: 'token' | 'request'
   fixedPrice?: number
   label: string
@@ -65,7 +67,7 @@ function tokenConditions(node: ExpressionNode): TokenTierCondition[] | null {
       part.kind !== 'binary' ||
       !['<', '<=', '>', '>='].includes(part.operator) ||
       part.left.kind !== 'variable' ||
-      !['p', 'c', 'len'].includes(part.left.name) ||
+      !['p', 'c', 'len', 'image_px'].includes(part.left.name) ||
       part.right.kind !== 'literal' ||
       typeof part.right.value !== 'number' ||
       part.right.value < 0
@@ -211,6 +213,27 @@ export function readTokenTierChain(node: ExpressionNode): TokenTier[] | null {
           { ...audio, conditionText: 'Audio requests' },
           { ...text, conditionText: 'Text-only requests' },
         ]
+      }
+    }
+  }
+  if (node.kind === 'binary' && node.operator === '+') {
+    for (const [term, pricing] of [
+      [node.right, node.left],
+      [node.left, node.right],
+    ]) {
+      const fee = inputImageFeeCall(term)
+      if (
+        fee?.kind === 'call' &&
+        fee.args[0].kind === 'literal' &&
+        typeof fee.args[0].value === 'number'
+      ) {
+        const inputImageFee = fee.args[0].value
+        return (
+          readTokenTierChain(pricing)?.map((tier) => ({
+            ...tier,
+            inputImageFee,
+          })) ?? null
+        )
       }
     }
   }

@@ -1335,6 +1335,19 @@ export function DetailsDialog(props: DetailsDialogProps) {
                 value={other.image_count}
               />
             )}
+            {other.image_pixels !== undefined && (
+              <DetailRow
+                label={t('Output image pixels')}
+                value={`${Number((other.image_pixels / 1_000_000).toFixed(2))}M`}
+                mono
+              />
+            )}
+            {other.input_images !== undefined && (
+              <DetailRow
+                label={t('Reference images')}
+                value={other.input_images}
+              />
+            )}
             <DynamicPricingBreakdown
               compact
               billingExpr={decodeBillingExprB64(other.expr_b64)}

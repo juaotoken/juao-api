@@ -243,6 +243,10 @@ export interface LogOtherData {
   billing_unit?: 'token' | 'request'
   fixed_price?: number
   image_count?: number
+  /** Pixels of the largest returned image (expressions using image_px). */
+  image_pixels?: number
+  /** Reference image count (expressions using input_images). */
+  input_images?: number
   expr_b64?: string
   matched_tier?: string
   request_rules?: RequestRuleTrace[]

@@ -127,6 +127,7 @@ const VAR_LABELS: Record<string, string> = {
   p: 'Input',
   c: 'Output',
   len: 'Full input length',
+  image_px: 'Output image pixels',
 }
 const OP_LABELS: Record<string, string> = {
   '<': '<',
@@ -154,6 +155,13 @@ function formatTokenHint(value: string | number): string {
   return String(n)
 }
 
+// Pixel thresholds are tier boundaries such as 2.61M, so keep two decimals
+// instead of the token hint's one.
+function formatPixelHint(value: number): string {
+  if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(2))}M`
+  return formatTokenHint(value)
+}
+
 function formatConditionSummary(
   conditions: TierCondition[],
   t: (key: string) => string
@@ -161,7 +169,10 @@ function formatConditionSummary(
   return conditions
     .map((c) => {
       const varLabel = t(VAR_LABELS[c.var] || c.var)
-      const hint = formatTokenHint(c.value)
+      const hint =
+        c.var === 'image_px'
+          ? formatPixelHint(c.value)
+          : formatTokenHint(c.value)
       return `${varLabel} ${OP_LABELS[c.op] || c.op} ${hint || c.value}`
     })
     .filter(Boolean)
@@ -447,6 +458,22 @@ export function DynamicPricingBreakdown({
         value: (tier) =>
           !isTaskBreakdownTier(tier) && tier.billingUnit === 'request'
             ? Number(tier.fixedPrice)
+            : Number.NaN,
+      })
+    }
+    if (
+      tiers.some(
+        (tier) => !isTaskBreakdownTier(tier) && tier.inputImageFee !== undefined
+      )
+    ) {
+      fields.push({
+        id: 'inputImageFee',
+        label: 'Reference image price',
+        labelKind: 'i18n',
+        unit: 'image',
+        value: (tier) =>
+          !isTaskBreakdownTier(tier) && tier.inputImageFee !== undefined
+            ? Number(tier.inputImageFee)
             : Number.NaN,
       })
     }

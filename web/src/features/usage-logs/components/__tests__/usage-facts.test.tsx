@@ -136,6 +136,31 @@ describe('usage facts billing details', () => {
     expect(screen.getAllByText(/\/image/).length).toBeGreaterThan(0)
     queryClient.clear()
   })
+  test('shows seedream pixel tiers, settled pixels and reference images instead of the raw expression', () => {
+    const expression =
+      '(image_px <= 2610000 ? tier("P≤2.61M", fixed(0.13)) : image_px <= 4630000 ? tier("2.61M<P≤4.63M", fixed(0.23)) : tier("P>4.63M", fixed(0.52))) * image_count + fixed(0.05) * input_images'
+    const queryClient = renderDetails({
+      billing_mode: 'tiered_expr',
+      expr_b64: btoa(unescape(encodeURIComponent(expression))),
+      billing_unit: 'request',
+      fixed_price: 0.13,
+      image_count: 1,
+      image_pixels: 1038336,
+      input_images: 1,
+      matched_tier: 'P≤2.61M',
+    })
+    expect(screen.queryByText('Raw expression')).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Output image pixels').parentElement
+    ).toHaveTextContent('1.04M')
+    expect(
+      screen.getByText('Reference images').parentElement
+    ).toHaveTextContent('1')
+    expect(screen.getAllByText('Reference image price').length).toBeGreaterThan(
+      0
+    )
+    queryClient.clear()
+  })
   const queryClients: QueryClient[] = []
 
   test('shows actual billable image and cache tokens while retaining the aggregate cache count', () => {

@@ -253,7 +253,7 @@ export type RequestRuleTrace = {
 }
 
 export type TierCondition = {
-  var: 'p' | 'c' | 'len'
+  var: 'p' | 'c' | 'len' | 'image_px'
   op: '<' | '<=' | '>' | '>='
   value: number
 }
@@ -290,6 +290,9 @@ function mapTokenTier(
   return {
     label: tier.label,
     ...(tier.imageCount ? { imageCount: true } : {}),
+    ...(tier.inputImageFee !== undefined
+      ? { inputImageFee: tier.inputImageFee }
+      : {}),
     conditions: tier.conditions,
     ...(tier.billingUnit === 'request'
       ? { billingUnit: tier.billingUnit, fixedPrice: tier.fixedPrice }
