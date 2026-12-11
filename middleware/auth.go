@@ -461,14 +461,18 @@ func TokenAuth() func(c *gin.Context) {
 		}
 		key := c.Request.Header.Get("Authorization")
 		parts := make([]string, 0)
-		if strings.HasPrefix(key, "Bearer ") || strings.HasPrefix(key, "bearer ") {
-			key = strings.TrimSpace(key[7:])
+		// 严格 Bearer 校验：与 DeepSeek 官方一致，裸 Key / 小写 bearer /
+		// Bearer 后双空格一律视为未认证。协议自带凭证（x-api-key / ?key /
+		// x-goog-api-key / mj-api-secret）已在上面换成 Authorization。
+		strictKey, bearErr := strictBearerToken(key)
+		if bearErr != nil {
+			abortWithOpenAiMessage(c, http.StatusUnauthorized,
+				common.TranslateMessage(c, i18n.MsgTokenInvalid), types.ErrorCodeInvalidRequest)
+			return
 		}
+		key = strictKey
 		if key == "" || key == "midjourney-proxy" {
 			key = c.Request.Header.Get("mj-api-secret")
-			if strings.HasPrefix(key, "Bearer ") || strings.HasPrefix(key, "bearer ") {
-				key = strings.TrimSpace(key[7:])
-			}
 			key = strings.TrimPrefix(key, "sk-")
 			parts = strings.Split(key, "-")
 			key = parts[0]
