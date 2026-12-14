@@ -361,7 +361,10 @@ func DownloadAssetURL(ctx context.Context, rawURL string, maxBytes int64) ([]byt
 }
 
 // downloadWholeAsset fetches rawURL with one GET, refusing bodies over limit.
+// The client is built per download, so its idle connection is closed on
+// return instead of leaking.
 func downloadWholeAsset(ctx context.Context, client *http.Client, rawURL string, limit int64) ([]byte, string, error) {
+	defer client.CloseIdleConnections()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, "", err

@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,13 +15,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// rangeVideoServer serves body with Range support and counts the requests
-// carrying a Range header. failRange, when set, makes requests for that exact
-// Range header fail with 500.
-func rangeVideoServer(t *testing.T, body []byte, honorRange bool, failRange string) (*httptest.Server, *atomic.Int32) {
+type rangeVideoServer struct {
+	*httptest.Server
+	rangeRequests atomic.Int32 // requests carrying a Range header
+	openConns     atomic.Int32 // client connections not yet closed
+}
+
+// newRangeVideoServer serves body with Range support. failRange, when set,
+// makes requests for that exact Range header fail with 500.
+func newRangeVideoServer(t *testing.T, body []byte, honorRange bool, failRange string) *rangeVideoServer {
 	t.Helper()
-	var rangeRequests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := &rangeVideoServer{}
+	rangeRequests := &server.rangeRequests
+	server.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Range") != "" {
 			rangeRequests.Add(1)
 		}
@@ -34,8 +41,17 @@ func rangeVideoServer(t *testing.T, body []byte, honorRange bool, failRange stri
 		w.Header().Set("Content-Type", "video/mp4")
 		http.ServeContent(w, r, "v.mp4", time.Time{}, bytes.NewReader(body))
 	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		switch state {
+		case http.StateNew:
+			server.openConns.Add(1)
+		case http.StateClosed, http.StateHijacked:
+			server.openConns.Add(-1)
+		}
+	}
+	server.Start()
 	t.Cleanup(server.Close)
-	return server, &rangeRequests
+	return server
 }
 
 func TestDownloadVideoInRangesReassemblesBody(t *testing.T) {
@@ -52,21 +68,36 @@ func TestDownloadVideoInRangesReassemblesBody(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			server, rangeRequests := rangeVideoServer(t, body, true, "")
+			server := newRangeVideoServer(t, body, true, "")
 
 			data, contentType, err := downloadVideoInRanges(context.Background(), server.Client(), server.URL, int64(len(body)), tc.parts)
 
 			require.NoError(t, err)
 			assert.Equal(t, body, data)
 			assert.Equal(t, "video/mp4", contentType)
-			assert.Equal(t, tc.wantRangeReqs, rangeRequests.Load())
+			assert.Equal(t, tc.wantRangeReqs, server.rangeRequests.Load())
 		})
+	}
+}
+
+// Each download builds its own client, so connections left idle afterwards
+// would never be reused and would leak one socket per archived video.
+func TestDownloadVideoInRangesLeavesNoIdleConnections(t *testing.T) {
+	body := bytes.Repeat([]byte("v"), 40000)
+	for _, parts := range []int{1, 4} {
+		server := newRangeVideoServer(t, body, true, "")
+
+		_, _, err := downloadVideoInRanges(context.Background(), server.Client(), server.URL, int64(len(body)), parts)
+
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return server.openConns.Load() == 0 }, 2*time.Second, 10*time.Millisecond,
+			"parts=%d: %d connections still open", parts, server.openConns.Load())
 	}
 }
 
 func TestDownloadVideoInRangesFallsBackWhenServerIgnoresRange(t *testing.T) {
 	body := []byte(strings.Repeat("x", 5000))
-	server, _ := rangeVideoServer(t, body, false, "")
+	server := newRangeVideoServer(t, body, false, "")
 
 	data, _, err := downloadVideoInRanges(context.Background(), server.Client(), server.URL, 10000, 8)
 
@@ -76,18 +107,18 @@ func TestDownloadVideoInRangesFallsBackWhenServerIgnoresRange(t *testing.T) {
 
 func TestDownloadVideoInRangesRejectsBodyOverLimit(t *testing.T) {
 	body := []byte(strings.Repeat("x", 5000))
-	server, rangeRequests := rangeVideoServer(t, body, true, "")
+	server := newRangeVideoServer(t, body, true, "")
 
 	_, _, err := downloadVideoInRanges(context.Background(), server.Client(), server.URL, 4999, 4)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "larger than the remaining storage quota")
-	assert.Equal(t, int32(1), rangeRequests.Load(), "only the size probe may run")
+	assert.Equal(t, int32(1), server.rangeRequests.Load(), "only the size probe may run")
 }
 
 func TestDownloadVideoInRangesFailsWhenAPartFails(t *testing.T) {
 	body := []byte(strings.Repeat("x", 4000))
-	server, _ := rangeVideoServer(t, body, true, "bytes=1000-1999")
+	server := newRangeVideoServer(t, body, true, "bytes=1000-1999")
 
 	_, _, err := downloadVideoInRanges(context.Background(), server.Client(), server.URL, 10000, 4)
 

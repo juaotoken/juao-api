@@ -72,8 +72,10 @@ func DownloadTaskVideoURL(ctx context.Context, rawURL string, maxBytes int64) ([
 // downloadVideoInRanges downloads rawURL using `parts` parallel range
 // requests. A one-byte probe learns the size first; a server that ignores
 // Range answers the probe with the whole body, which is then used as is.
-// With parts <= 1 it is a single plain GET.
+// With parts <= 1 it is a single plain GET. The client is built per download,
+// so its idle connections are closed on return instead of leaking.
 func downloadVideoInRanges(ctx context.Context, client *http.Client, rawURL string, limit int64, parts int) ([]byte, string, error) {
+	defer client.CloseIdleConnections()
 	if parts <= 1 {
 		return downloadWholeAsset(ctx, client, rawURL, limit)
 	}
