@@ -128,6 +128,9 @@ func InitOptionMap() {
 	common.OptionMap["WaffoPancakeMinTopUp"] = strconv.Itoa(setting.WaffoPancakeMinTopUp)
 	common.OptionMap["AssetDefaultQuotaMB"] = strconv.Itoa(setting.AssetDefaultQuotaMB)
 	common.OptionMap["AssetRetentionDays"] = strconv.Itoa(setting.AssetRetentionDays)
+	common.OptionMap["AssetDownloadProxyEnabled"] = strconv.FormatBool(setting.AssetDownloadProxyEnabled)
+	common.OptionMap["AssetProxyDownloadConcurrency"] = strconv.Itoa(setting.AssetProxyDownloadConcurrency)
+	common.OptionMap["AssetDirectDownloadConcurrency"] = strconv.Itoa(setting.AssetDirectDownloadConcurrency)
 	common.OptionMap["WaffoPancakeStoreID"] = setting.WaffoPancakeStoreID
 	common.OptionMap["WaffoPancakeProductID"] = setting.WaffoPancakeProductID
 	common.OptionMap["TopupGroupRatio"] = common.TopupGroupRatio2JSONString()
@@ -458,6 +461,8 @@ func updateOptionMap(key string, value string) (err error) {
 			setting.CheckSensitiveOnPromptEnabled = boolValue
 		case "InputTokenLimitEnabled":
 			setting.InputTokenLimitEnabled = boolValue
+		case "AssetDownloadProxyEnabled":
+			setting.AssetDownloadProxyEnabled = boolValue
 		case "ModelRequestRateLimitEnabled":
 			setting.ModelRequestRateLimitEnabled = boolValue
 		case "StopOnSensitiveEnabled":
@@ -591,6 +596,10 @@ func updateOptionMap(key string, value string) (err error) {
 		setting.AssetDefaultQuotaMB, _ = strconv.Atoi(value)
 	case "AssetRetentionDays":
 		setting.AssetRetentionDays, _ = strconv.Atoi(value)
+	case "AssetProxyDownloadConcurrency":
+		setting.AssetProxyDownloadConcurrency, _ = strconv.Atoi(value)
+	case "AssetDirectDownloadConcurrency":
+		setting.AssetDirectDownloadConcurrency, _ = strconv.Atoi(value)
 	case "TopupGroupRatio":
 		err = common.UpdateTopupGroupRatioByJSONString(value)
 	case "GitHubClientId":

@@ -101,6 +101,11 @@ const OPERATIONS_SECTIONS = [
         defaultValues={{
           AssetDefaultQuotaMB: settings.AssetDefaultQuotaMB ?? 100,
           AssetRetentionDays: settings.AssetRetentionDays ?? 0,
+          AssetDownloadProxyEnabled: settings.AssetDownloadProxyEnabled ?? true,
+          AssetProxyDownloadConcurrency:
+            settings.AssetProxyDownloadConcurrency ?? 1,
+          AssetDirectDownloadConcurrency:
+            settings.AssetDirectDownloadConcurrency ?? 8,
         }}
       />
     ),

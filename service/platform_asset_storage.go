@@ -279,12 +279,17 @@ func assetURLProtection() (*common.SSRFProtection, error) {
 	)
 }
 
+// assetContextDialer opens the TCP connection to an already validated IP:
+// a net.Dialer for direct downloads, or a SOCKS5 dialer for juao-proxy.
+type assetContextDialer interface {
+	DialContext(ctx context.Context, network, addr string) (net.Conn, error)
+}
+
 // assetURLClient dials the addresses that assetURLProtection approved. The
 // hostname is resolved once, every resolved IP is checked, and the connection
 // is made to that checked IP, so a second DNS answer cannot swap in an
 // internal address between validation and dial.
-func assetURLClient(protection *common.SSRFProtection) *http.Client {
-	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+func assetURLClient(protection *common.SSRFProtection, dialer assetContextDialer) *http.Client {
 	transport := &http.Transport{
 		ForceAttemptHTTP2:   true,
 		MaxIdleConns:        4,
@@ -351,15 +356,26 @@ func DownloadAssetURL(ctx context.Context, rawURL string, maxBytes int64) ([]byt
 		return nil, "", fmt.Errorf("URL rejected: %v", err)
 	}
 	limit := min(int64(assetURLDownloadCap), max(0, maxBytes))
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	return downloadWholeAsset(ctx, assetURLClient(protection, dialer), rawURL, limit)
+}
+
+// downloadWholeAsset fetches rawURL with one GET, refusing bodies over limit.
+func downloadWholeAsset(ctx context.Context, client *http.Client, rawURL string, limit int64) ([]byte, string, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, "", err
 	}
-	response, err := assetURLClient(protection).Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return nil, "", err
 	}
 	defer response.Body.Close()
+	return readAssetResponse(response, limit)
+}
+
+// readAssetResponse reads a whole-body response, refusing bodies over limit.
+func readAssetResponse(response *http.Response, limit int64) ([]byte, string, error) {
 	if response.StatusCode < 200 || response.StatusCode > 299 {
 		return nil, "", fmt.Errorf("source URL returned HTTP %d", response.StatusCode)
 	}

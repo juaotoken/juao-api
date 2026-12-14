@@ -377,6 +377,9 @@ export type OperationsSettings = {
   WorkerAllowHttpImageRequestEnabled: boolean
   AssetDefaultQuotaMB: number
   AssetRetentionDays: number
+  AssetDownloadProxyEnabled: boolean
+  AssetProxyDownloadConcurrency: number
+  AssetDirectDownloadConcurrency: number
   LogConsumeEnabled: boolean
   ErrorLogRawRequestEnabled: boolean
   ErrorLogRawRequestBodyLimit: number

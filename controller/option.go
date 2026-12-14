@@ -324,6 +324,29 @@ func UpdateOption(c *gin.Context) {
 			})
 			return
 		}
+	case "AssetProxyDownloadConcurrency", "AssetDirectDownloadConcurrency":
+		value, convErr := strconv.Atoi(strings.TrimSpace(option.Value.(string)))
+		if convErr != nil || value < 1 || value > setting.AssetMaxDownloadConcurrency {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"message": fmt.Sprintf("%s 必须是 1 到 %d 之间的整数", option.Key, setting.AssetMaxDownloadConcurrency),
+			})
+			return
+		}
+		// Only the concurrency of the active download path is editable.
+		current := setting.AssetDirectDownloadConcurrency
+		locked := setting.AssetDownloadProxyEnabled
+		message := "juao-proxy 开启时不能修改直连下载并发数"
+		if option.Key == "AssetProxyDownloadConcurrency" {
+			current = setting.AssetProxyDownloadConcurrency
+			locked = !setting.AssetDownloadProxyEnabled
+			message = "juao-proxy 关闭时不能修改代理下载并发数"
+		}
+		if locked && value != current {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": message})
+			return
+		}
+		option.Value = strconv.Itoa(value)
 	case "WaffoPancakeUnitPrice":
 		if _, err = setting.ParseWaffoPancakeUnitPrice(option.Value.(string)); err != nil {
 			c.JSON(http.StatusOK, gin.H{

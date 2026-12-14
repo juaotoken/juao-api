@@ -31,8 +31,13 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 
-import { SettingsForm } from '../components/settings-form-layout'
+import {
+  SettingsForm,
+  SettingsSwitchContent,
+  SettingsSwitchItem,
+} from '../components/settings-form-layout'
 import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useResetForm } from '../hooks/use-reset-form'
@@ -43,9 +48,21 @@ import { safeNumberFieldProps } from '../utils/numeric-field'
 // enforced by the backend option validator.
 export const ASSET_MAX_RETENTION_DAYS = 3650
 export const ASSET_MAX_QUOTA_MB = 1024 * 1024
+// Mirrors setting.AssetMaxDownloadConcurrency.
+export const ASSET_MAX_DOWNLOAD_CONCURRENCY = 16
+
+const createConcurrencySchema = (t: (key: string) => string) =>
+  z
+    .number()
+    .int(t('Enter a whole number'))
+    .min(1, t('Enter a whole number'))
+    .max(ASSET_MAX_DOWNLOAD_CONCURRENCY, t('Value is too large'))
 
 const createAssetLibrarySchema = (t: (key: string) => string) =>
   z.object({
+    AssetDownloadProxyEnabled: z.boolean(),
+    AssetProxyDownloadConcurrency: createConcurrencySchema(t),
+    AssetDirectDownloadConcurrency: createConcurrencySchema(t),
     AssetDefaultQuotaMB: z
       .number()
       .int(t('Enter a whole number'))
@@ -78,8 +95,31 @@ export function AssetLibrarySettingsSection(
   })
 
   useResetForm(form, props.defaultValues)
+  const proxyEnabled = form.watch('AssetDownloadProxyEnabled')
 
   const onSubmit = async (values: AssetLibrarySettingsValues) => {
+    // The switch goes first: the server only accepts a concurrency change for
+    // the download path that is active after it.
+    if (
+      values.AssetDownloadProxyEnabled !==
+      props.defaultValues.AssetDownloadProxyEnabled
+    ) {
+      await updateOption.mutateAsync({
+        key: 'AssetDownloadProxyEnabled',
+        value: String(values.AssetDownloadProxyEnabled),
+      })
+    }
+    const activeConcurrencyKey = values.AssetDownloadProxyEnabled
+      ? 'AssetProxyDownloadConcurrency'
+      : 'AssetDirectDownloadConcurrency'
+    if (
+      values[activeConcurrencyKey] !== props.defaultValues[activeConcurrencyKey]
+    ) {
+      await updateOption.mutateAsync({
+        key: activeConcurrencyKey,
+        value: String(values[activeConcurrencyKey]),
+      })
+    }
     if (
       values.AssetDefaultQuotaMB !== props.defaultValues.AssetDefaultQuotaMB
     ) {
@@ -145,6 +185,78 @@ export function AssetLibrarySettingsSection(
                 <FormDescription>
                   {t(
                     'Assets are deleted this many days after upload; 0 keeps them forever. Applies to users without a per-user retention. Cleanup runs hourly.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name='AssetDownloadProxyEnabled'
+            render={({ field }) => (
+              <SettingsSwitchItem>
+                <SettingsSwitchContent>
+                  <FormLabel>{t('Download via juao-proxy')}</FormLabel>
+                  <FormDescription>
+                    {t(
+                      'Finished videos are copied into the asset library through juao-proxy. When off, they are downloaded directly over parallel connections.'
+                    )}
+                  </FormDescription>
+                </SettingsSwitchContent>
+                <FormControl>
+                  <Switch
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                </FormControl>
+              </SettingsSwitchItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name='AssetProxyDownloadConcurrency'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('juao-proxy download concurrency')}</FormLabel>
+                <FormControl>
+                  <Input
+                    type='number'
+                    min={1}
+                    max={ASSET_MAX_DOWNLOAD_CONCURRENCY}
+                    step={1}
+                    disabled={!proxyEnabled}
+                    {...safeNumberFieldProps(field)}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'Parallel connections when downloading through juao-proxy (1-16). Editable only while juao-proxy is on.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name='AssetDirectDownloadConcurrency'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Direct download concurrency')}</FormLabel>
+                <FormControl>
+                  <Input
+                    type='number'
+                    min={1}
+                    max={ASSET_MAX_DOWNLOAD_CONCURRENCY}
+                    step={1}
+                    disabled={proxyEnabled}
+                    {...safeNumberFieldProps(field)}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'Parallel connections when downloading directly (1-16). Editable only while juao-proxy is off.'
                   )}
                 </FormDescription>
                 <FormMessage />

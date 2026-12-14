@@ -24,10 +24,10 @@ const (
 	taskVideoArchiveTimeout = 5 * time.Minute
 )
 
-// downloadTaskVideo fetches a finished task video. It is the asset library's
-// SSRF-guarded downloader; tests replace it because that guard refuses the
-// loopback address of a local test server.
-var downloadTaskVideo = DownloadAssetURL
+// downloadTaskVideo fetches a finished task video through juao-proxy or with
+// parallel direct ranges, under the asset library's SSRF guard; tests replace
+// it because that guard refuses the loopback address of a local test server.
+var downloadTaskVideo = DownloadTaskVideoURL
 
 func shouldArchiveTaskVideo(task *model.Task) bool {
 	return task != nil && task.Status == model.TaskStatusSuccess &&
