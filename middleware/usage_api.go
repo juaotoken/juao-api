@@ -23,9 +23,10 @@ func abortUsageAPI(c *gin.Context, status int, message string) {
 }
 
 // UsageAPIAuth authenticates the customer usage API (/v1/usage/*) with an
-// sk- token. A token grants read access to its whole account; it must still
-// be usable (not disabled, expired or exhausted) and the caller must satisfy
-// its IP allow-list. Relay-only checks such as token group availability are
+// sk- token. A token grants read access to its whole account. Disabled and
+// expired tokens are refused; an exhausted token is still accepted, because a
+// customer who ran out of quota is exactly the one who needs their bills. The
+// caller must satisfy the token's IP allow-list. Relay-only checks such as token group availability are
 // skipped: a customer whose group was retired must still be able to read
 // their bills. Failures use the API's {success,message} envelope.
 func UsageAPIAuth() func(c *gin.Context) {
@@ -36,13 +37,24 @@ func UsageAPIAuth() func(c *gin.Context) {
 			return
 		}
 		key, _, _ := strings.Cut(strings.TrimPrefix(raw, "sk-"), "-")
-		token, err := model.ValidateUserToken(key)
+		if key == "" {
+			abortUsageAPI(c, http.StatusUnauthorized, "Invalid token")
+			return
+		}
+		token, err := model.GetTokenByKey(key, false)
 		if err != nil {
-			if errors.Is(err, model.ErrDatabase) {
-				common.SysLog("UsageAPIAuth ValidateUserToken database error: " + err.Error())
-				abortUsageAPI(c, http.StatusInternalServerError, "database error")
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				abortUsageAPI(c, http.StatusUnauthorized, "Invalid token")
 				return
 			}
+			common.SysLog("UsageAPIAuth GetTokenByKey database error: " + err.Error())
+			abortUsageAPI(c, http.StatusInternalServerError, "database error")
+			return
+		}
+		expired := token.Status == common.TokenStatusExpired ||
+			(token.ExpiredTime != -1 && token.ExpiredTime < common.GetTimestamp())
+		usable := token.Status == common.TokenStatusEnabled || token.Status == common.TokenStatusExhausted
+		if !usable || expired {
 			abortUsageAPI(c, http.StatusUnauthorized, "Invalid token")
 			return
 		}
@@ -77,24 +89,27 @@ func UsageAPIAuth() func(c *gin.Context) {
 }
 
 // usageAPIRateLimited runs a per-user limiter and gives its bare 429 the
-// API's JSON envelope.
-func usageAPIRateLimited(limiter gin.HandlerFunc) gin.HandlerFunc {
+// API's JSON envelope with a message naming which limit was hit.
+func usageAPIRateLimited(limiter gin.HandlerFunc, message string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		limiter(c)
 		if c.IsAborted() && !c.Writer.Written() && c.Writer.Status() == http.StatusTooManyRequests {
-			abortUsageAPI(c, http.StatusTooManyRequests, "请求过于频繁，请稍后再试")
+			abortUsageAPI(c, http.StatusTooManyRequests, message)
 		}
 	}
 }
 
-// UsageQueryRateLimit limits report and log-list calls per user.
+// UsageQueryRateLimit limits report and log-list calls per account.
 // Configurable via USAGE_QUERY_RATE_LIMIT / USAGE_QUERY_RATE_LIMIT_DURATION.
 func UsageQueryRateLimit() gin.HandlerFunc {
-	return usageAPIRateLimited(userRateLimitFactory(common.UsageQueryRateLimitNum, common.UsageQueryRateLimitDuration, "UQ"))
+	return usageAPIRateLimited(
+		userRateLimitFactory(common.UsageQueryRateLimitNum, common.UsageQueryRateLimitDuration, "UQ"),
+		fmt.Sprintf("查询过于频繁（每 %d 秒最多 %d 次），请稍后再试", common.UsageQueryRateLimitDuration, common.UsageQueryRateLimitNum))
 }
 
 // UsageExportRateLimit shares the dashboard export submit budget, so a user
 // cannot double it by mixing the page and the API.
 func UsageExportRateLimit() gin.HandlerFunc {
-	return usageAPIRateLimited(ExportRateLimit())
+	return usageAPIRateLimited(ExportRateLimit(),
+		fmt.Sprintf("导出提交过于频繁（每 %d 秒最多 %d 次），请稍后再试", common.ExportRateLimitDuration, common.ExportRateLimitNum))
 }

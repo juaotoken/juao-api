@@ -243,6 +243,14 @@ func TestUsageAPIRejectsBadRequests(t *testing.T) {
 		token.ModelLimitsEnabled = true
 		token.ModelLimits = "m1"
 	})
+	newUsageAPIToken(t, db, f.alice, "usagekeyexpired0000000000000000000000000000000000", func(token *model.Token) {
+		token.ExpiredTime = common.GetTimestamp() - 60
+	})
+	newUsageAPIToken(t, db, f.alice, "usagekeyexhausted00000000000000000000000000000000", func(token *model.Token) {
+		token.UnlimitedQuota = false
+		token.RemainQuota = 0
+		token.Status = common.TokenStatusExhausted
+	})
 	newUsageAPIToken(t, db, f.bob, "usagekeybob000000000000000000000000000000000000000", nil)
 	day := int64(86400)
 
@@ -261,7 +269,13 @@ func TestUsageAPIRejectsBadRequests(t *testing.T) {
 		{name: "ip not allowed", method: http.MethodGet, path: "/v1/usage/report", query: f.rangeQuery(nil), key: "usagekeyiplimit0000000000000000000000000000000000", wantStatus: http.StatusForbidden, wantMessage: "您的 IP 不在令牌允许访问的列表中"},
 		{name: "model outside token limits", method: http.MethodGet, path: "/v1/usage/logs", query: f.rangeQuery(map[string]string{"model_name": "m2"}), key: "usagekeymodels00000000000000000000000000000000000", wantStatus: http.StatusForbidden, wantMessage: "m2"},
 		{name: "wildcard export with model limits", method: http.MethodPost, path: "/v1/usage/export", body: fmt.Sprintf(`{"start_time":%d,"end_time":%d,"model_name":"m%%"}`, f.base, f.base+day), key: "usagekeymodels00000000000000000000000000000000000", wantStatus: http.StatusForbidden, wantMessage: "m%"},
-		{name: "missing start", method: http.MethodGet, path: "/v1/usage/report", query: url.Values{"end_time": {fmt.Sprint(f.base)}}, key: f.key, wantStatus: http.StatusBadRequest, wantMessage: "start_timestamp is required"},
+		{name: "missing start", method: http.MethodGet, path: "/v1/usage/report", query: url.Values{"end_time": {fmt.Sprint(f.base)}}, key: f.key, wantStatus: http.StatusBadRequest, wantMessage: "start_time is required"},
+		{name: "non-numeric start_time", method: http.MethodGet, path: "/v1/usage/report", query: url.Values{"start_time": {"abc"}, "end_time": {fmt.Sprint(f.base)}}, key: f.key, wantStatus: http.StatusBadRequest, wantMessage: "start_time 必须是秒级整数时间戳"},
+		{name: "non-integer after_id", method: http.MethodGet, path: "/v1/usage/logs", query: f.rangeQuery(map[string]string{"after_id": "abc"}), key: f.key, wantStatus: http.StatusBadRequest, wantMessage: "after_id 必须是正整数"},
+		{name: "null after_id", method: http.MethodGet, path: "/v1/usage/logs", query: f.rangeQuery(map[string]string{"after_id": "null"}), key: f.key, wantStatus: http.StatusBadRequest, wantMessage: "after_id 必须是正整数"},
+		{name: "report span 31 days plus 1 second", method: http.MethodGet, path: "/v1/usage/report", query: url.Values{"start_time": {fmt.Sprint(f.base - 30*day)}, "end_time": {fmt.Sprint(f.base + day)}}, key: f.key, wantStatus: http.StatusBadRequest, wantMessage: "查询时间跨度不能超过 31 天"},
+		{name: "export start after end", method: http.MethodPost, path: "/v1/usage/export", body: fmt.Sprintf(`{"start_time":%d,"end_time":%d}`, f.base+day, f.base), key: f.key, wantStatus: http.StatusBadRequest, wantMessage: "end_time 不能早于 start_time"},
+		{name: "expired token", method: http.MethodGet, path: "/v1/usage/report", query: f.rangeQuery(nil), key: "usagekeyexpired0000000000000000000000000000000000", wantStatus: http.StatusUnauthorized, wantMessage: "Invalid token"},
 		{name: "millisecond timestamps", method: http.MethodGet, path: "/v1/usage/logs", query: url.Values{"start_time": {fmt.Sprint(f.base * 1000)}, "end_time": {fmt.Sprint(f.base*1000 + 1000)}}, key: f.key, wantStatus: http.StatusBadRequest, wantMessage: "秒级"},
 		{name: "report over 31 days", method: http.MethodGet, path: "/v1/usage/report", query: url.Values{"start_time": {fmt.Sprint(f.base - 31*day)}, "end_time": {fmt.Sprint(f.base + 1)}}, key: f.key, wantStatus: http.StatusBadRequest, wantMessage: "31 天"},
 		{name: "logs over 7 days", method: http.MethodGet, path: "/v1/usage/logs", query: url.Values{"start_time": {fmt.Sprint(f.base - 7*day)}, "end_time": {fmt.Sprint(f.base + 1)}}, key: f.key, wantStatus: http.StatusBadRequest, wantMessage: "7 天"},
@@ -290,5 +304,62 @@ func TestUsageAPIRejectsBadRequests(t *testing.T) {
 			"usagekeybob000000000000000000000000000000000000000")
 		assert.Equal(t, http.StatusNotFound, status)
 		assert.Equal(t, "task not found", response.Message)
+	})
+
+	t.Run("exhausted token can still read its bills", func(t *testing.T) {
+		status, response := f.call(t, http.MethodGet, "/v1/usage/report", f.rangeQuery(nil), "", "usagekeyexhausted00000000000000000000000000000000")
+		assert.Equal(t, http.StatusOK, status, response.Message)
+	})
+
+	t.Run("span of exactly 31 days is accepted", func(t *testing.T) {
+		start := f.base - 28*day
+		status, response := f.call(t, http.MethodGet, "/v1/usage/report",
+			url.Values{"start_time": {fmt.Sprint(start)}, "end_time": {fmt.Sprint(start + 31*day - 1)}}, "", f.key)
+		assert.Equal(t, http.StatusOK, status, response.Message)
+		assert.Len(t, response.Data["data"].([]any), 31)
+	})
+
+	t.Run("topup logs carry the credited amount", func(t *testing.T) {
+		model.RecordTopupQuotaLog(f.alice, "通过兑换码充值 ¥500", 250000000)
+		now := common.GetTimestamp()
+		status, response := f.call(t, http.MethodGet, "/v1/usage/logs",
+			url.Values{"start_time": {fmt.Sprint(now - 3600)}, "end_time": {fmt.Sprint(now + 60)}, "log_type": {"1"}}, "", f.key)
+		require.Equal(t, http.StatusOK, status, response.Message)
+		rows := response.Data["data"].([]any)
+		require.Len(t, rows, 1)
+		assert.Equal(t, "500.0000", rows[0].(map[string]any)["amount_cny"])
+		assert.Equal(t, "充值", rows[0].(map[string]any)["type_name"])
+	})
+
+	t.Run("query and export rate limits say which limit was hit", func(t *testing.T) {
+		previousQuery, previousExport := common.UsageQueryRateLimitNum, common.ExportRateLimitNum
+		common.UsageQueryRateLimitNum, common.ExportRateLimitNum = 1, 1
+		t.Cleanup(func() { common.UsageQueryRateLimitNum, common.ExportRateLimitNum = previousQuery, previousExport })
+		limited := gin.New()
+		group := limited.Group("/v1/usage", middleware.UsageAPIAuth())
+		group.GET("/logs", middleware.UsageQueryRateLimit(), GetUsageLogs)
+		group.POST("/export", middleware.UsageExportRateLimit(), CreateUsageExport)
+		hit := func(method, path, body string, query url.Values) usageAPIResponse {
+			for range 3 {
+				target := path
+				if query != nil {
+					target += "?" + query.Encode()
+				}
+				request := httptest.NewRequest(method, target, bytes.NewBufferString(body))
+				request.Header.Set("Authorization", "Bearer sk-"+f.key)
+				recorder := httptest.NewRecorder()
+				limited.ServeHTTP(recorder, request)
+				if recorder.Code == http.StatusTooManyRequests {
+					var response usageAPIResponse
+					require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+					return response
+				}
+			}
+			t.Fatalf("%s was never rate limited", path)
+			return usageAPIResponse{}
+		}
+		assert.Contains(t, hit(http.MethodGet, "/v1/usage/logs", "", f.rangeQuery(nil)).Message, "查询过于频繁")
+		exportBody := fmt.Sprintf(`{"start_time":%d,"end_time":%d,"model_name":"no-such-model"}`, f.base, f.base+day)
+		assert.Contains(t, hit(http.MethodPost, "/v1/usage/export", exportBody, nil).Message, "导出提交过于频繁")
 	})
 }

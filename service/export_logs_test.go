@@ -74,7 +74,7 @@ func TestWriteLogsCSVStreamsAllBatchesWithRealProgress(t *testing.T) {
 	assert.Equal(t, logExportCSVHeader[1:], records[0][1:])
 	// 列名与顺序是对外 API 文档（第 5 章）承诺的 20 列。
 	assert.Equal(t, []string{
-		"id", "created_at", "时间", "type", "类型", "username", "token_name", "model_name", "group", "quota",
+		"id", "created_at", "时间", "type", "类型", "username", "token_name", "model_name", "group", "amount_cny",
 		"prompt_tokens", "completion_tokens", "cache_read_tokens", "cache_write_tokens", "use_time", "is_stream",
 		"ip", "request_id", "upstream_request_id", "content",
 	}, logExportCSVHeader)

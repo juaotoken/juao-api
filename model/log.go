@@ -186,6 +186,23 @@ func RecordLog(userId int, logType int, content string) {
 
 // RecordLogWithAdminInfo stores operator metadata under other.admin_info and
 // an optional, user-visible operation descriptor under other.op for localization.
+// RecordTopupQuotaLog records a top-up that credits quota (redemption codes,
+// gateways without caller details) with the credited amount in quota.
+func RecordTopupQuotaLog(userId int, content string, quota int) {
+	username, _ := GetUsernameById(userId, false)
+	log := &Log{
+		UserId:    userId,
+		Username:  username,
+		CreatedAt: common.GetTimestamp(),
+		Type:      LogTypeTopup,
+		Content:   content,
+		Quota:     quota,
+	}
+	if err := createLog(log); err != nil {
+		common.SysLog("failed to record topup log: " + err.Error())
+	}
+}
+
 func RecordLogWithAdminInfo(userId int, logType int, content string, adminInfo *AuditAdminInfo, operation *AuditOperation, request ...*gin.Context) {
 	if logType == LogTypeConsume && !common.LogConsumeEnabled {
 		return
@@ -268,7 +285,11 @@ func RecordOperationAuditLog(logUserId, actorRole int, content string, ip string
 	RecordAuditLog(c, AuditLog{UserId: logUserId, Username: username, ActorRole: actorRole, Category: category, Action: action, Content: content, Ip: ip, Status: status, Success: success, Other: other})
 }
 
-func RecordTopupLog(userId int, content string, callerIp string, paymentMethod string, callbackPaymentMethod string) {
+// RecordTopupLog records a completed paid top-up. quota is the amount credited
+// to the user, so the usage API and exports can report the recharge amount
+// without parsing content. Consumption statistics only sum consume logs, so a
+// non-zero quota here never inflates spend.
+func RecordTopupLog(userId int, content string, quota int, callerIp string, paymentMethod string, callbackPaymentMethod string) {
 	username, _ := GetUsernameById(userId, false)
 	other := NewLogOther()
 	other.MergeAdmin(map[string]any{
@@ -285,6 +306,7 @@ func RecordTopupLog(userId int, content string, callerIp string, paymentMethod s
 		CreatedAt: common.GetTimestamp(),
 		Type:      LogTypeTopup,
 		Content:   content,
+		Quota:     quota,
 		Ip:        callerIp,
 		Other:     other.JSONString(),
 	}

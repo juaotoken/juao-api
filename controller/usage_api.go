@@ -21,6 +21,7 @@ const (
 	usageAPIRecentDays    = 90
 	usageReportMaxDays    = 31
 	usageLogsMaxDays      = 7
+	usageExportMaxDays    = 31
 	usageLogsDefaultLimit = 100
 	usageLogsMaxLimit     = 1000
 	// Day buckets start at Beijing midnight.
@@ -38,13 +39,29 @@ func usageAPISucceed(c *gin.Context, status int, data any) {
 	c.JSON(status, gin.H{"success": true, "message": "", "data": data})
 }
 
+// parseUsageTimestamp reads a seconds timestamp parameter.
+func parseUsageTimestamp(raw string, name string) (int64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, fmt.Errorf("%s is required", name)
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || value <= 0 {
+		return 0, fmt.Errorf("%s 必须是秒级整数时间戳", name)
+	}
+	return value, nil
+}
+
 // validateUsageRange checks an inclusive [start, end] range in unix seconds.
-func validateUsageRange(start, end int64, maxDays int, now int64) error {
+// Both ends are inclusive, so the range covers end-start+1 seconds and a
+// span of N days ends at start + N*86400 - 1. action names the operation in
+// messages (查询 / 导出).
+func validateUsageRange(start, end int64, maxDays int, now int64, action string) error {
 	if start <= 0 {
-		return errors.New("start_timestamp is required")
+		return errors.New("start_time is required")
 	}
 	if end <= 0 {
-		return errors.New("end_timestamp is required")
+		return errors.New("end_time is required")
 	}
 	if start > usageMaxSecondsTimestamp || end > usageMaxSecondsTimestamp {
 		return errors.New("时间参数应为秒级 Unix 时间戳")
@@ -52,13 +69,26 @@ func validateUsageRange(start, end int64, maxDays int, now int64) error {
 	if end < start {
 		return errors.New("end_time 不能早于 start_time")
 	}
-	if end-start > int64(maxDays)*86400 {
-		return fmt.Errorf("查询时间跨度不能超过 %d 天", maxDays)
+	if end-start+1 > int64(maxDays)*86400 {
+		return fmt.Errorf("%s时间跨度不能超过 %d 天", action, maxDays)
 	}
 	if start < now-usageAPIRecentDays*86400 {
-		return fmt.Errorf("仅支持查询近 %d 天内的数据", usageAPIRecentDays)
+		return fmt.Errorf("仅支持%s近 %d 天内的数据", action, usageAPIRecentDays)
 	}
 	return nil
+}
+
+// parseUsageRange reads and validates start_time / end_time query parameters.
+func parseUsageRange(c *gin.Context, maxDays int) (int64, int64, error) {
+	start, err := parseUsageTimestamp(c.Query("start_time"), "start_time")
+	if err != nil {
+		return 0, 0, err
+	}
+	end, err := parseUsageTimestamp(c.Query("end_time"), "end_time")
+	if err != nil {
+		return 0, 0, err
+	}
+	return start, end, validateUsageRange(start, end, maxDays, common.GetTimestamp(), "查询")
 }
 
 // parseUsageLogType reads log_type, defaulting to consumption.
@@ -100,11 +130,6 @@ func usageAmountCNY(quota int64) string {
 	return strconv.FormatFloat(float64(quota)/common.QuotaPerUnit, 'f', 4, 64)
 }
 
-func queryInt64(c *gin.Context, key string) int64 {
-	value, _ := strconv.ParseInt(strings.TrimSpace(c.Query(key)), 10, 64)
-	return value
-}
-
 type usageReportResult struct {
 	ModelName        *string `json:"model_name,omitempty"`
 	TokenName        *string `json:"token_name,omitempty"`
@@ -127,8 +152,8 @@ type usageReportBucket struct {
 // time bucket and per requested dimensions. Every bucket in the range is
 // returned, empty ones with no results.
 func GetUsageReport(c *gin.Context) {
-	start, end := queryInt64(c, "start_time"), queryInt64(c, "end_time")
-	if err := validateUsageRange(start, end, usageReportMaxDays, common.GetTimestamp()); err != nil {
+	start, end, err := parseUsageRange(c, usageReportMaxDays)
+	if err != nil {
 		usageAPIFail(c, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -237,8 +262,8 @@ type usageLogItem struct {
 // GetUsageLogs handles GET /v1/usage/logs: the caller's log rows, newest
 // first, paged by an id cursor. IP and channel fields are never returned.
 func GetUsageLogs(c *gin.Context) {
-	start, end := queryInt64(c, "start_time"), queryInt64(c, "end_time")
-	if err := validateUsageRange(start, end, usageLogsMaxDays, common.GetTimestamp()); err != nil {
+	start, end, err := parseUsageRange(c, usageLogsMaxDays)
+	if err != nil {
 		usageAPIFail(c, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -260,10 +285,13 @@ func GetUsageLogs(c *gin.Context) {
 			return
 		}
 	}
-	afterID := queryInt64(c, "after_id")
-	if afterID < 0 {
-		usageAPIFail(c, http.StatusBadRequest, "after_id 无效")
-		return
+	var afterID int64
+	if raw := strings.TrimSpace(c.Query("after_id")); raw != "" {
+		afterID, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || afterID <= 0 {
+			usageAPIFail(c, http.StatusBadRequest, "after_id 必须是正整数，请直接使用上一页返回的 next_after_id")
+			return
+		}
 	}
 	modelName := c.Query("model_name")
 	if err := checkUsageModelAccess(c, modelName); err != nil {
@@ -376,8 +404,8 @@ func CreateUsageExport(c *gin.Context) {
 		usageAPIFail(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	if request.StartTime > usageMaxSecondsTimestamp || request.EndTime > usageMaxSecondsTimestamp {
-		usageAPIFail(c, http.StatusBadRequest, "时间参数应为秒级 Unix 时间戳")
+	if err := validateUsageRange(request.StartTime, request.EndTime, usageExportMaxDays, common.GetTimestamp(), "导出"); err != nil {
+		usageAPIFail(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := checkUsageModelAccess(c, request.ModelName); err != nil {
