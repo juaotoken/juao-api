@@ -250,6 +250,10 @@ var (
 	// submitting is throttled independently of the queue-depth cap.
 	ExportRateLimitNum            = 5
 	ExportRateLimitDuration int64 = 60
+
+	// Per-user limit for the customer usage API's report and log-list calls.
+	UsageQueryRateLimitNum            = 60
+	UsageQueryRateLimitDuration int64 = 60
 )
 
 var RateLimitKeyExpirationDuration = 20 * time.Minute

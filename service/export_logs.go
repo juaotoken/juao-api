@@ -45,7 +45,7 @@ const (
 var logExportCSVHeader = []string{
 	"id", "created_at", "时间", "type", "类型", "username", "token_name",
 	"model_name", "group", "quota", "prompt_tokens", "completion_tokens",
-	"use_time", "is_stream", "ip", "request_id", "upstream_request_id", "content",
+	"cache_read_tokens", "cache_write_tokens", "use_time", "is_stream", "ip", "request_id", "upstream_request_id", "content",
 }
 
 type LogExportFilters struct {
@@ -80,10 +80,14 @@ type LogExportPayload struct {
 	ExportTaskID string `json:"export_task_id"`
 }
 
-// validateLogExportFilters enforces the retention and span limits the UI
+// ErrLogExportQueueFull is returned when the user already has the maximum
+// number of queued or running exports.
+var ErrLogExportQueueFull = fmt.Errorf("导出任务过多（最多 %d 个），请等待现有任务完成后再试", logExportQueueLimit)
+
+// ValidateLogExportFilters enforces the retention and span limits the UI
 // advertises: only the last 90 days exist unarchived, and no single export may
 // span more than 31 days.
-func validateLogExportFilters(filters LogExportFilters, now int64) error {
+func ValidateLogExportFilters(filters LogExportFilters, now int64) error {
 	if filters.StartTimestamp <= 0 {
 		return errors.New("start_timestamp is required")
 	}
@@ -103,7 +107,7 @@ func validateLogExportFilters(filters LogExportFilters, now int64) error {
 }
 
 func CreateLogExportTask(userID int, filters LogExportFilters) (*model.ExportTask, error) {
-	if err := validateLogExportFilters(filters, common.GetTimestamp()); err != nil {
+	if err := ValidateLogExportFilters(filters, common.GetTimestamp()); err != nil {
 		return nil, err
 	}
 
@@ -112,7 +116,7 @@ func CreateLogExportTask(userID int, filters LogExportFilters) (*model.ExportTas
 		return nil, err
 	}
 	if queued >= logExportQueueLimit {
-		return nil, fmt.Errorf("导出任务过多（最多 %d 个），请等待现有任务完成后再试", logExportQueueLimit)
+		return nil, ErrLogExportQueueFull
 	}
 
 	filtersJSON, err := common.Marshal(filters)
@@ -320,12 +324,13 @@ func writeLogsCSV(ctx context.Context, total int64, fetch func(cursor model.LogE
 }
 
 func logExportRow(log *model.Log) []string {
+	cacheRead, cacheWrite := model.LogCacheTokens(log.Other)
 	return []string{
 		strconv.Itoa(log.Id),
 		strconv.FormatInt(log.CreatedAt, 10),
 		time.Unix(log.CreatedAt, 0).Format("2006-01-02 15:04:05"),
 		strconv.Itoa(log.Type),
-		logTypeLabel(log.Type),
+		LogTypeLabel(log.Type),
 		log.Username,
 		log.TokenName,
 		log.ModelName,
@@ -333,6 +338,8 @@ func logExportRow(log *model.Log) []string {
 		strconv.FormatFloat(float64(log.Quota)/common.QuotaPerUnit, 'f', 4, 64),
 		strconv.Itoa(log.PromptTokens),
 		strconv.Itoa(log.CompletionTokens),
+		strconv.FormatInt(cacheRead, 10),
+		strconv.FormatInt(cacheWrite, 10),
 		strconv.Itoa(log.UseTime),
 		strconv.FormatBool(log.IsStream),
 		log.Ip,
@@ -342,7 +349,8 @@ func logExportRow(log *model.Log) []string {
 	}
 }
 
-func logTypeLabel(t int) string {
+// LogTypeLabel is the Chinese name of a log type shown to users.
+func LogTypeLabel(t int) string {
 	switch t {
 	case model.LogTypeTopup:
 		return "充值"

@@ -138,6 +138,8 @@ func InitEnv() {
 
 	ExportRateLimitNum = GetEnvOrDefault("EXPORT_RATE_LIMIT", 5)
 	ExportRateLimitDuration = int64(GetEnvOrDefault("EXPORT_RATE_LIMIT_DURATION", 60))
+	UsageQueryRateLimitNum = GetEnvOrDefault("USAGE_QUERY_RATE_LIMIT", 60)
+	UsageQueryRateLimitDuration = int64(GetEnvOrDefault("USAGE_QUERY_RATE_LIMIT_DURATION", 60))
 	initConstantEnv()
 }
 
