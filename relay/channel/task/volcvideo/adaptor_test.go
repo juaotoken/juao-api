@@ -228,6 +228,35 @@ func TestBuildRequestBody(t *testing.T) {
 	assert.Equal(t, "doubao-seedance-2-0", a.requestBody["model"])
 }
 
+func TestBuildRequestBodyAddsPromptForPromptModels(t *testing.T) {
+	for _, tc := range []struct {
+		name, upstream string
+		body           map[string]any
+		wantPrompt     any
+	}{
+		{"seedance keeps content only", "doubao-seedance-2-5", map[string]any{"content": []any{map[string]any{"type": "text", "text": "hi"}}}, nil},
+		{"happywan gets joined content text", "happywan-prime", map[string]any{"content": []any{
+			map[string]any{"type": "text", "text": "a"},
+			map[string]any{"type": "image_url", "image_url": map[string]any{"url": "https://example.com/x.png"}},
+			map[string]any{"type": "text", "text": "b"},
+		}}, "a\nb"},
+		{"explicit prompt wins", "happywan", map[string]any{"prompt": "own", "content": []any{map[string]any{"type": "text", "text": "hi"}}}, "own"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &Adaptor{requestBody: tc.body}
+			info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: tc.upstream}}
+			reader, err := a.BuildRequestBody(nil, info)
+			require.NoError(t, err)
+			raw, err := io.ReadAll(reader)
+			require.NoError(t, err)
+			var got map[string]any
+			require.NoError(t, common.Unmarshal(raw, &got))
+			assert.Equal(t, tc.wantPrompt, got["prompt"])
+			assert.NotNil(t, got["content"])
+		})
+	}
+}
+
 func TestBuildRequestBody_FallsBackToOriginModelName(t *testing.T) {
 	a := &Adaptor{requestBody: map[string]any{
 		"model":   "doubao-seedance-2-0",

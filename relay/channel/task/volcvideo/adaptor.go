@@ -14,6 +14,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -280,8 +281,15 @@ func (a *Adaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info *re
 	return nil
 }
 
+// promptModelPrefixes are upstream models served through the same
+// /v1/video/generations gateway that read the top-level "prompt" instead of
+// the text items in "content" (lm.sls.cn happywan / happywan-prime reject a
+// content-only body with "input.prompt ... 至少提供一个").
+var promptModelPrefixes = []string{"happywan"}
+
 // BuildRequestBody forwards the validated request body unchanged, except for
-// replacing "model" with the channel's mapped upstream model name.
+// replacing "model" with the channel's mapped upstream model name and, for
+// prompt-reading upstream models, adding "prompt" from the content text.
 func (a *Adaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayInfo) (io.Reader, error) {
 	body := make(map[string]any, len(a.requestBody))
 	maps.Copy(body, a.requestBody)
@@ -291,6 +299,23 @@ func (a *Adaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayInfo) 
 		upstreamModel = info.OriginModelName
 	}
 	body["model"] = upstreamModel
+
+	_, hasPrompt := body["prompt"]
+	if !hasPrompt && slices.ContainsFunc(promptModelPrefixes, func(prefix string) bool { return strings.HasPrefix(upstreamModel, prefix) }) {
+		content, _ := body["content"].([]any)
+		texts := make([]string, 0, len(content))
+		for _, item := range content {
+			part, _ := item.(map[string]any)
+			if kind, _ := part["type"].(string); kind == "text" {
+				if text, _ := part["text"].(string); strings.TrimSpace(text) != "" {
+					texts = append(texts, text)
+				}
+			}
+		}
+		if len(texts) > 0 {
+			body["prompt"] = strings.Join(texts, "\n")
+		}
+	}
 
 	data, err := common.Marshal(body)
 	if err != nil {
