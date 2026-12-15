@@ -110,6 +110,56 @@ func TestGPT6AstraBuiltinBilling(t *testing.T) {
 	}
 }
 
+func TestGeminiNanoBananaBuiltinBilling(t *testing.T) {
+	settings := config.GlobalConfig.Get("billing_setting").(*billing_setting.BillingSetting)
+	saved := *settings
+	savedRatios, savedPrices := ratio_setting.ModelRatio2JSONString(), ratio_setting.ModelPrice2JSONString()
+	t.Cleanup(func() {
+		*settings = saved
+		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedRatios))
+		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(savedPrices))
+	})
+	for _, name := range []string{"gemini-nano-banana-2.1", "gemini-nano-banana-3"} {
+		t.Run(name, func(t *testing.T) {
+			*settings = billing_setting.BillingSetting{BillingMode: map[string]string{}, BillingExpr: map[string]string{}}
+			require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{}`))
+			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{}`))
+			assert.Equal(t, billing_setting.BillingModeTieredExpr, billing_setting.GetBillingMode(name))
+			expression, ok := billing_setting.GetBillingExpr(name)
+			require.True(t, ok)
+
+			for _, tc := range []struct {
+				name                                          string
+				input, inputImage, output, outputImage, quota int
+			}{
+				// Image output is $30/M, not the $7.50/M text output price.
+				{"one 1K image", 16, 0, 1120, 1120, 16812},
+				{"reference image with text and image output", 1000, 560, 1300, 1120, 18225},
+				{"text only", 1000, 0, 200, 0, 1500},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					usage := &dto.Usage{
+						PromptTokens: tc.input, CompletionTokens: tc.output,
+						PromptTokensDetails:    dto.InputTokenDetails{ImageTokens: tc.inputImage},
+						CompletionTokenDetails: dto.OutputTokenDetails{ImageTokens: tc.outputImage},
+					}
+					result, err := billingexpr.ComputeTieredQuota(&billingexpr.BillingSnapshot{ExprString: expression, ExprHash: billingexpr.ExprHashString(expression), GroupRatio: 1, QuotaPerUnit: 500000},
+						service.BuildTieredTokenParams(usage, false, billingexpr.UsedVars(expression)))
+					require.NoError(t, err)
+					assert.Equal(t, tc.quota, result.ActualQuotaAfterGroup)
+				})
+			}
+
+			// An administrator's existing legacy ratio keeps precedence until the
+			// mode is switched explicitly.
+			encoded, err := common.Marshal(map[string]float64{name: 0.75})
+			require.NoError(t, err)
+			require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(string(encoded)))
+			assert.Equal(t, "ratio", billing_setting.GetBillingMode(name))
+		})
+	}
+}
+
 func TestImageModelBuiltinPricesAndOverrides(t *testing.T) {
 	settings := config.GlobalConfig.Get("billing_setting").(*billing_setting.BillingSetting)
 	saved := *settings
