@@ -72,6 +72,13 @@ const (
 // explicitly.
 const ChannelTypeVolcVideo = 500
 
+// ChannelTypeDashScopeVideo is the Go-native task channel for Alibaba Bailian
+// (DashScope) video models such as happywan, served to clients on the
+// DashScope-native paths. Like ChannelTypeVolcVideo it is numbered outside the
+// community range. Channel.Other selects the upstream wire format
+// ("dashscope" or "sls-v2").
+const ChannelTypeDashScopeVideo = 501
+
 // ChannelBaseURLs 保存各渠道类型的内置默认 Base URL。
 // 非空值会通过 /api/channel/default_base_urls 下发到前端，作为渠道表单的 API 地址占位提示。
 var ChannelBaseURLs = []string{
@@ -210,6 +217,7 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeVLLM:           "vLLM",
 	ChannelTypeSGLang:         "SGLang",
 	ChannelTypeVolcVideo:      "Volcengine Video",
+	ChannelTypeDashScopeVideo: "DashScope Video",
 }
 
 func GetChannelTypeName(channelType int) string {

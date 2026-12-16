@@ -6949,6 +6949,12 @@
     "Charge the matched price per returned image": "Facturer le prix retenu pour chaque image renvoyée",
     "Reference image price": "Prix par image de référence",
     "Output image pixels": "Pixels de l'image générée",
-    "Reference images": "Images de référence"
+    "Reference images": "Images de référence",
+    "Connect to Alibaba Cloud Bailian (DashScope) video generation such as happywan through the official API or a compatible gateway": "Connect to Alibaba Cloud Bailian (DashScope) video generation such as happywan through the official API or a compatible gateway",
+    "DashScope-compatible address, e.g. https://dashscope.aliyuncs.com or https://lm.sls.cn": "DashScope-compatible address, e.g. https://dashscope.aliyuncs.com or https://lm.sls.cn",
+    "Upstream protocol": "Upstream protocol",
+    "DashScope native (Bailian, tokease)": "DashScope native (Bailian, tokease)",
+    "SLS unified video v2 (lm.sls.cn)": "SLS unified video v2 (lm.sls.cn)",
+    "Clients always call the DashScope video API; this selects how requests are forwarded upstream.": "Clients always call the DashScope video API; this selects how requests are forwarded upstream."
   }
 }

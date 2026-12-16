@@ -3,6 +3,7 @@ package router
 import (
 	"github.com/QuantumNous/new-api/controller"
 	"github.com/QuantumNous/new-api/middleware"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 
 	"github.com/gin-gonic/gin"
 )
@@ -50,4 +51,27 @@ func SetVolcAssetRouter(router *gin.Engine) {
 		assetRouter.GET("/:logical_id", controller.VolcAssetDetail)
 		assetRouter.DELETE("/:logical_id", controller.VolcAssetDelete)
 	}
+}
+
+// SetDashScopeVideoRouter serves the Alibaba Cloud Bailian (DashScope) native
+// video-synthesis API for DashScope Video channels (501). The routes live on
+// the engine, outside the /api management group, so they carry relay
+// middleware only.
+func SetDashScopeVideoRouter(router *gin.Engine) {
+	submitRouter := router.Group("/api/v1/services/aigc/video-generation")
+	submitRouter.Use(middleware.RouteTag("relay"), controller.DashScopeErrorFormat(), middleware.TokenAuth(), middleware.SystemPerformanceCheck())
+	submitRouter.POST(
+		"/video-synthesis",
+		middleware.ModelRequestRateLimit(),
+		func(c *gin.Context) {
+			c.Set("relay_mode", relayconstant.RelayModeVideoSubmit)
+			c.Next()
+		},
+		middleware.Distribute(),
+		controller.RelayDashScopeVideoSubmit,
+	)
+
+	taskRouter := router.Group("/api/v1/tasks")
+	taskRouter.Use(middleware.RouteTag("relay"), controller.DashScopeErrorFormat(), middleware.TokenAuth())
+	taskRouter.GET("/:task_id", controller.RelayDashScopeVideoTask)
 }

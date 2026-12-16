@@ -84,6 +84,7 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 		constant.ChannelTypeVidu,
 		constant.ChannelTypeTaskPlugin,
 		constant.ChannelTypeVolcVideo,
+		constant.ChannelTypeDashScopeVideo,
 	}
 	if lo.Contains(unsupportedTestChannelTypes, channel.Type) {
 		channelTypeName := constant.GetChannelTypeName(channel.Type)

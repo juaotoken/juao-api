@@ -18,6 +18,7 @@ import (
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relay"
+	"github.com/QuantumNous/new-api/relay/channel/task/dashscopevideo"
 	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
@@ -788,6 +789,11 @@ func presentTaskSubmission(c *gin.Context, outcome *taskSubmissionOutcome) {
 		c.JSON(http.StatusOK, outcome.Task.ToOpenAIVideo())
 		return
 	}
+	if isDashScopeVideoRequest(c) {
+		diagnostics.present(outcome.Task, "dashscope_video_submit")
+		c.JSON(http.StatusOK, dashscopevideo.SubmitResponse(c.GetString(common.RequestIdKey), outcome.Task.TaskID))
+		return
+	}
 	createdAt := outcome.Task.CreatedAt
 	if createdAt == 0 {
 		createdAt = outcome.Task.SubmitTime
@@ -806,6 +812,10 @@ func respondTaskSubmissionError(c *gin.Context, taskErr *taskdto.TaskError) {
 	service.RecordRequestPolicyTermination(c, taskSubmissionAPIError(taskErr))
 	newTaskPluginSubmitDiagnostics(c).presentError(taskErr)
 	if middleware.RespondTaskPluginError(c, taskErr) {
+		return
+	}
+	if isDashScopeVideoRequest(c) {
+		respondDashScopeVideoError(c, taskErr)
 		return
 	}
 	respondTaskError(c, taskErr)

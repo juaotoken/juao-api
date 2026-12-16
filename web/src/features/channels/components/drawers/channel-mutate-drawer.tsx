@@ -147,6 +147,7 @@ import {
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
   CHANNEL_TYPE_VOLC_VIDEO,
+  CHANNEL_TYPE_DASHSCOPE_VIDEO,
   CHANNEL_TYPE_WARNINGS,
   ERROR_MESSAGES,
   FIELD_PASSTHROUGH_TYPES,
@@ -585,6 +586,7 @@ export function ChannelMutateDrawer({
     CHANNEL_TYPE_VLLM,
     CHANNEL_TYPE_SGLANG,
     CHANNEL_TYPE_VOLC_VIDEO,
+    CHANNEL_TYPE_DASHSCOPE_VIDEO,
   ].includes(currentType)
     ? t(
         getChannelTypeConfig(currentType).hints?.baseUrl ||
@@ -4088,6 +4090,45 @@ export function ChannelMutateDrawer({
               />
             )}
 
+            {/* DashScope Video (type 501): upstream wire format */}
+            {currentType === CHANNEL_TYPE_DASHSCOPE_VIDEO && (
+              <FormField
+                control={form.control}
+                name='other'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Upstream protocol')}</FormLabel>
+                    <Select
+                      value={field.value === 'sls-v2' ? 'sls-v2' : 'dashscope'}
+                      onValueChange={(value) => field.onChange(value)}
+                    >
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          <SelectItem value='dashscope'>
+                            {t('DashScope native (Bailian, tokease)')}
+                          </SelectItem>
+                          <SelectItem value='sls-v2'>
+                            {t('SLS unified video v2 (lm.sls.cn)')}
+                          </SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      {t(
+                        'Clients always call the DashScope video API; this selects how requests are forwarded upstream.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
             {/* General base_url for other types */}
             {![3, 8, 22, 36, 45].includes(currentType) && (
               <FormField
@@ -4100,7 +4141,8 @@ export function ChannelMutateDrawer({
                         currentType === CHANNEL_TYPE_TASK_PLUGIN ||
                         currentType === CHANNEL_TYPE_VLLM ||
                         currentType === CHANNEL_TYPE_SGLANG ||
-                        currentType === CHANNEL_TYPE_VOLC_VIDEO
+                        currentType === CHANNEL_TYPE_VOLC_VIDEO ||
+                        currentType === CHANNEL_TYPE_DASHSCOPE_VIDEO
                       }
                     >
                       {t('Base URL')}

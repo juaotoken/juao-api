@@ -107,6 +107,7 @@ export function getChannelTypeIcon(type: number): string {
     54: 'Doubao', // Doubao
     56: 'Replicate', // Replicate
     500: 'Doubao', // Volcengine Video (Seedance)
+    501: 'Bailian', // DashScope Video (happywan)
 
     // Tools & Platforms
     37: 'Dify', // Dify

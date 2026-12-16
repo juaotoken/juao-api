@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/lingyiwanwu"
 	"github.com/QuantumNous/new-api/relay/channel/minimax"
 	"github.com/QuantumNous/new-api/relay/channel/moonshot"
+	"github.com/QuantumNous/new-api/relay/channel/task/dashscopevideo"
 	"github.com/QuantumNous/new-api/relay/channel/task/volcvideo"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -41,7 +42,7 @@ func enumeratedChannelTypes() []int {
 	for i := 1; i <= constant.ChannelTypeDummy; i++ {
 		types = append(types, i)
 	}
-	return append(types, constant.ChannelTypeVolcVideo)
+	return append(types, constant.ChannelTypeVolcVideo, constant.ChannelTypeDashScopeVideo)
 }
 
 func init() {
@@ -117,6 +118,8 @@ func init() {
 				// ChannelType2APIType mapping; its model list lives only on
 				// the Go-native task adaptor.
 				channelId2Models[i] = append([]string(nil), volcvideo.ModelList...)
+			} else if i == constant.ChannelTypeDashScopeVideo {
+				channelId2Models[i] = append([]string(nil), dashscopevideo.ModelList...)
 			}
 			continue
 		}

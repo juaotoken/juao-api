@@ -85,7 +85,8 @@ func ChannelType2APIType(channelType int) (int, bool) {
 	if apiType == -1 {
 		// Task-only channels are served by the task relay and must never
 		// fall back to the OpenAI adaptor.
-		if channelType == constant.ChannelTypeTaskPlugin || channelType == constant.ChannelTypeVolcVideo {
+		if channelType == constant.ChannelTypeTaskPlugin || channelType == constant.ChannelTypeVolcVideo ||
+			channelType == constant.ChannelTypeDashScopeVideo {
 			return -1, false
 		}
 		return constant.APITypeOpenAI, false

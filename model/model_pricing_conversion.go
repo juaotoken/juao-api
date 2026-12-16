@@ -199,7 +199,7 @@ func PreviewModelPricingConversion(name string, draft PricingValues) (*ModelPric
 		if channel.Type == constant.ChannelTypeTaskPlugin {
 			return &ModelPricingConversion{UnsupportedReason: "Task pricing must be converted manually using the task usage schema."}, nil
 		}
-		if slices.Contains(common.GetEndpointTypesByChannelType(channel.Type, name), constant.EndpointTypeOpenAIVideo) {
+		if endpointTypes := common.GetEndpointTypesByChannelType(channel.Type, name); slices.Contains(endpointTypes, constant.EndpointTypeOpenAIVideo) || slices.Contains(endpointTypes, constant.EndpointTypeDashScopeVideo) {
 			return &ModelPricingConversion{UnsupportedReason: "Video pricing must be converted manually."}, nil
 		}
 		if channel.Status == common.ChannelStatusEnabled && channel.Type == constant.ChannelTypeOpenRouter && strings.Contains(strings.ToLower(name), "claude") && !fixedPrice {
@@ -263,7 +263,7 @@ func PreviewModelPricingConversion(name string, draft PricingValues) (*ModelPric
 				if fixedPrice {
 					preview.BillingDetails.ImageCount = true
 				}
-			case constant.EndpointTypeOpenAIVideo:
+			case constant.EndpointTypeOpenAIVideo, constant.EndpointTypeDashScopeVideo:
 				return &ModelPricingConversion{UnsupportedReason: "Video pricing must be converted manually."}, nil
 			case constant.EndpointTypeOpenAI, constant.EndpointTypeOpenAIResponse, constant.EndpointTypeAnthropic, constant.EndpointTypeGemini, constant.EndpointTypeEmbeddings, constant.EndpointTypeJinaRerank:
 				// These endpoints use the ordinary token/fixed-request settlement.

@@ -36,6 +36,7 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/siliconflow"
 	"github.com/QuantumNous/new-api/relay/channel/sub2api"
 	"github.com/QuantumNous/new-api/relay/channel/submodel"
+	"github.com/QuantumNous/new-api/relay/channel/task/dashscopevideo"
 	jspluginadaptor "github.com/QuantumNous/new-api/relay/channel/task/jsplugin"
 	"github.com/QuantumNous/new-api/relay/channel/task/volcvideo"
 	"github.com/QuantumNous/new-api/relay/channel/tencent"
@@ -193,9 +194,18 @@ func isVolcVideoPlatform(platform constant.TaskPlatform) bool {
 	return platform == constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeVolcVideo))
 }
 
+// isDashScopeVideoPlatform reports whether platform names the Go-native
+// DashScope Video task adaptor (channel type 501).
+func isDashScopeVideoPlatform(platform constant.TaskPlatform) bool {
+	return platform == constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeDashScopeVideo))
+}
+
 func GetTaskAdaptor(platform constant.TaskPlatform) channel.TaskAdaptor {
 	if isVolcVideoPlatform(platform) {
 		return &volcvideo.Adaptor{}
+	}
+	if isDashScopeVideoPlatform(platform) {
+		return &dashscopevideo.Adaptor{}
 	}
 	plugin, ok := ResolveTaskPluginForPlatform(pluginruntime.DefaultRegistry.Generation(), platform)
 	if !ok {
@@ -233,6 +243,9 @@ func getTaskAdaptorForRequest(c *gin.Context, platform constant.TaskPlatform) (c
 	}
 	if isVolcVideoPlatform(platform) {
 		return platform, &volcvideo.Adaptor{}
+	}
+	if isDashScopeVideoPlatform(platform) {
+		return platform, &dashscopevideo.Adaptor{}
 	}
 	generation := pluginruntime.DefaultRegistry.Generation()
 	plugin, ok := ResolveTaskPluginForPlatform(generation, platform)

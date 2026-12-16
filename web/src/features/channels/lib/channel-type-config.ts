@@ -21,6 +21,7 @@ import {
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
   CHANNEL_TYPE_VOLC_VIDEO,
+  CHANNEL_TYPE_DASHSCOPE_VIDEO,
 } from '../constants'
 
 // ============================================================================
@@ -77,6 +78,16 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
     hints: {
       baseUrl:
         'Volcengine Seedance-compatible gateway address, e.g. https://lm.sls.cn',
+      key: 'Enter API key for this channel',
+    },
+  },
+  [CHANNEL_TYPE_DASHSCOPE_VIDEO]: {
+    id: CHANNEL_TYPE_DASHSCOPE_VIDEO,
+    name: CHANNEL_TYPES[CHANNEL_TYPE_DASHSCOPE_VIDEO],
+    icon: 'Bailian',
+    hints: {
+      baseUrl:
+        'DashScope-compatible address, e.g. https://dashscope.aliyuncs.com or https://lm.sls.cn',
       key: 'Enter API key for this channel',
     },
   },

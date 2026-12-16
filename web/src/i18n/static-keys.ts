@@ -94,6 +94,8 @@ export const STATIC_I18N_KEYS = [
   'Volcengine Video',
   'Connect to Volcengine Seedance video generation and asset management through a compatible gateway',
   'Volcengine Seedance-compatible gateway address, e.g. https://lm.sls.cn',
+  'Connect to Alibaba Cloud Bailian (DashScope) video generation such as happywan through the official API or a compatible gateway',
+  'DashScope-compatible address, e.g. https://dashscope.aliyuncs.com or https://lm.sls.cn',
 
   'Price per image',
   'Per image',

@@ -658,6 +658,9 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 		c.Set("api_version", channel.Other)
 	case constant.ChannelTypeCoze:
 		c.Set("bot_id", channel.Other)
+	case constant.ChannelTypeDashScopeVideo:
+		// Upstream wire format: "dashscope" (default) or "sls-v2".
+		c.Set("api_version", channel.Other)
 	}
 	return nil
 }

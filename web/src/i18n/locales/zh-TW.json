@@ -6949,6 +6949,12 @@
     "Charge the matched price per returned image": "按實際返回的圖片張數收取命中檔位價格",
     "Reference image price": "輸入圖單價",
     "Output image pixels": "輸出圖片像素數",
-    "Reference images": "輸入圖張數"
+    "Reference images": "輸入圖張數",
+    "Connect to Alibaba Cloud Bailian (DashScope) video generation such as happywan through the official API or a compatible gateway": "通過官方 API 或相容閘道接入阿里雲百煉（DashScope）影片生成，如 happywan",
+    "DashScope-compatible address, e.g. https://dashscope.aliyuncs.com or https://lm.sls.cn": "DashScope 相容位址，例如 https://dashscope.aliyuncs.com 或 https://lm.sls.cn",
+    "Upstream protocol": "上游協定",
+    "DashScope native (Bailian, tokease)": "DashScope 原生（百煉、tokease）",
+    "SLS unified video v2 (lm.sls.cn)": "SLS 統一影片 v2（lm.sls.cn）",
+    "Clients always call the DashScope video API; this selects how requests are forwarded upstream.": "客戶端始終呼叫 DashScope 影片介面；此處選擇轉發到上游時使用的協定。"
   }
 }

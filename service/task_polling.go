@@ -546,7 +546,9 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	// would be silently dropped. Route this channel type straight to the
 	// adaptor instead.
 	var responseItems taskdto.TaskResponse[model.Task]
-	isNewAPIResponse := ch.Type != constant.ChannelTypeVolcVideo
+	// The DashScope Video channel (501) may front an SLS gateway answering in
+	// the same envelope; its adaptor parses that shape itself.
+	isNewAPIResponse := ch.Type != constant.ChannelTypeVolcVideo && ch.Type != constant.ChannelTypeDashScopeVideo
 	if isNewAPIResponse {
 		err = common.Unmarshal(responseBody, &responseItems)
 		isNewAPIResponse = err == nil && responseItems.IsSuccess()
