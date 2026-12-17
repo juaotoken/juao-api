@@ -2565,6 +2565,7 @@
     "Filter by API key...": "Lọc theo khóa API...",
     "Filter by channel ID": "Lọc theo ID kênh",
     "Filter by group": "Lọc theo nhóm",
+    "Filter by remark": "Lọc theo ghi chú",
     "Filter by MjProxy task ID": "Lọc theo ID nhiệm vụ MjProxy",
     "Filter by model name": "Lọc theo tên mô hình",
     "Filter by model name...": "Lọc theo tên mô hình...",

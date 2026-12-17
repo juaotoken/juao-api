@@ -449,7 +449,9 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 	return users, total, nil
 }
 
-func SearchUsers(keyword string, group string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
+// SearchUsers filters users for the admin list. group and remark are substring
+// matches; LIKE wildcards in them are matched literally.
+func SearchUsers(keyword string, group string, remark string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
 	var users []*User
 	var total int64
 	var err error
@@ -481,8 +483,12 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 	}
 
 	query = query.Where("("+likeCondition+")", likeArgs...)
-	if group != "" {
-		query = query.Where(commonGroupCol+" = ?", group)
+	likeEscaper := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
+	if group = strings.TrimSpace(group); group != "" {
+		query = query.Where(commonGroupCol+" LIKE ? ESCAPE '!'", "%"+likeEscaper.Replace(group)+"%")
+	}
+	if remark = strings.TrimSpace(remark); remark != "" {
+		query = query.Where("remark LIKE ? ESCAPE '!'", "%"+likeEscaper.Replace(remark)+"%")
 	}
 	if role != nil {
 		query = query.Where("role = ?", *role)

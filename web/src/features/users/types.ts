@@ -109,6 +109,7 @@ export interface GetUsersResponse {
 export interface SearchUsersParams {
   keyword?: string
   group?: string
+  remark?: string
   role?: string
   status?: string
   p?: number

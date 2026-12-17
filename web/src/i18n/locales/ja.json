@@ -2565,6 +2565,7 @@
     "Filter by API key...": "APIキーでフィルター...",
     "Filter by channel ID": "チャネルIDでフィルター",
     "Filter by group": "グループでフィルター",
+    "Filter by remark": "備考でフィルター",
     "Filter by MjProxy task ID": "MjProxyタスクIDでフィルター",
     "Filter by model name": "モデル名で絞り込み",
     "Filter by model name...": "モデル名でフィルター...",
