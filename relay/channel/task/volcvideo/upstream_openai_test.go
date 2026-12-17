@@ -35,13 +35,14 @@ func TestUpstreamFormat(t *testing.T) {
 	assert.Equal(t, FormatSLS, upstreamFormat(""))
 	assert.Equal(t, FormatSLS, upstreamFormat("sls"))
 	assert.Equal(t, FormatSLS, upstreamFormat("unknown"))
-	assert.Equal(t, FormatOpenAIVideo, upstreamFormat("openai-video"))
-	assert.Equal(t, FormatOpenAIVideo, upstreamFormat(" openai-video "))
+	assert.Equal(t, FormatSLS, upstreamFormat("openai-video"))
+	assert.Equal(t, FormatOpenAIVideo, upstreamFormat("tokease-openai-video"))
+	assert.Equal(t, FormatOpenAIVideo, upstreamFormat(" tokease-openai-video "))
 }
 
 func TestInitReadsUpstreamFormat(t *testing.T) {
 	a := &Adaptor{}
-	a.Init(&relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{ApiVersion: "openai-video"}})
+	a.Init(&relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{ApiVersion: "tokease-openai-video"}})
 	assert.Equal(t, FormatOpenAIVideo, a.format)
 
 	a = &Adaptor{}

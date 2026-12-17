@@ -19,7 +19,7 @@ const (
 	// FormatOpenAIVideo is the OpenAI video-generation poll object of
 	// tokease.cn: {"object":"video.generation","status":"completed",
 	// "output":{"video_url":...},"usage":{"total_tokens":...}}.
-	FormatOpenAIVideo = "openai-video"
+	FormatOpenAIVideo = "tokease-openai-video"
 )
 
 func upstreamFormat(value string) string {

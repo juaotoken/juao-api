@@ -4139,7 +4139,9 @@ export function ChannelMutateDrawer({
                     <FormLabel>{t('Upstream protocol')}</FormLabel>
                     <Select
                       value={
-                        field.value === 'openai-video' ? 'openai-video' : 'sls'
+                        field.value === 'tokease-openai-video'
+                          ? 'tokease-openai-video'
+                          : 'sls'
                       }
                       onValueChange={(value) => field.onChange(value)}
                     >
@@ -4153,7 +4155,7 @@ export function ChannelMutateDrawer({
                           <SelectItem value='sls'>
                             {t('Volcengine task envelope (lm.sls.cn, dengjia)')}
                           </SelectItem>
-                          <SelectItem value='openai-video'>
+                          <SelectItem value='tokease-openai-video'>
                             {t('OpenAI video generation (tokease)')}
                           </SelectItem>
                         </SelectGroup>
