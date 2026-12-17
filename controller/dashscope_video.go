@@ -55,7 +55,15 @@ func RelayDashScopeVideoTask(c *gin.Context) {
 }
 
 func respondDashScopeVideoError(c *gin.Context, taskErr *taskdto.TaskError) {
-	c.JSON(taskErr.StatusCode, dashscopevideo.ErrorResponse(taskErr.StatusCode, taskErr.Code, taskErr.Message, c.GetString(common.RequestIdKey)))
+	body := dashscopevideo.ErrorResponse(taskErr.StatusCode, taskErr.Code, taskErr.Message, c.GetString(common.RequestIdKey))
+	status := taskErr.StatusCode
+	if !taskErr.LocalError {
+		// Upstream failures keep their upstream status internally for retry
+		// and auto-ban; callers get the status Bailian uses for the code.
+		code, _ := body["code"].(string)
+		status = dashscopevideo.PublicStatus(code, status)
+	}
+	c.JSON(status, body)
 }
 
 // dashScopeErrorWriter holds back error responses so DashScopeErrorFormat can

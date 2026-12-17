@@ -105,6 +105,9 @@ type parsedPoll struct {
 	facts map[string]any
 	// pollError is an envelope-level error (not a task failure).
 	pollError string
+	// upstreamFailure is the upstream's own failure text, kept for the server
+	// log only; the snapshot carries the official restatement.
+	upstreamFailure string
 }
 
 // parsePollBody decodes a poll body, detecting the format from its shape: an
@@ -144,9 +147,10 @@ func parseDashScopePoll(body []byte) (*parsedPoll, bool) {
 			OrigPrompt:   output.OrigPrompt,
 			ActualPrompt: output.ActualPrompt,
 			OutputFormat: output.OutputFormat,
-			Code:         output.Code,
-			Message:      output.Message,
 		},
+	}
+	if status == "FAILED" || status == "CANCELED" {
+		result.setFailure(output.Code, output.Message)
 	}
 	if usage := response.Usage; usage != nil {
 		result.snapshot.Usage = dashScopeUsageMap(*usage)
@@ -230,7 +234,7 @@ func parseSLSPoll(body []byte) (*parsedPoll, bool) {
 		},
 	}
 	if status == "FAILED" {
-		result.snapshot.Message = data.FailReason
+		result.setFailure("", data.FailReason)
 	}
 	resolution := strings.ToUpper(strings.TrimSpace(data.Resolution))
 	seconds := float64(data.Duration)
@@ -305,4 +309,16 @@ func srFromResolution(resolution string) int {
 		return 1080
 	}
 	return 0
+}
+
+// setFailure stores the official restatement of an upstream task failure.
+// A cancellation without an upstream reason stays without a code.
+func (p *parsedPoll) setFailure(code, message string) {
+	if code == "" && message == "" {
+		return
+	}
+	official := newOfficialError(0, code, message)
+	p.snapshot.Code = official.Code
+	p.snapshot.Message = official.Message
+	p.upstreamFailure = strings.TrimSpace(code + ": " + message)
 }

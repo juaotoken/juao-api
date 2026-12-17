@@ -170,7 +170,7 @@ func TestParseTaskResultDashScope(t *testing.T) {
 	info, err = a.ParseTaskResult(nil, nil, []byte(`{"output":{"task_status":"FAILED","code":"DataInspectionFailed","message":"unsafe"}}`))
 	require.NoError(t, err)
 	assert.Equal(t, string(model.TaskStatusFailure), info.Status)
-	assert.Equal(t, "DataInspectionFailed: unsafe", info.Reason)
+	assert.Equal(t, "DataInspectionFailed: Input or output data may contain inappropriate content.", info.Reason)
 
 	for status, want := range map[string]model.TaskStatus{"PENDING": model.TaskStatusQueued, "RUNNING": model.TaskStatusInProgress, "CANCELED": model.TaskStatusFailure, "UNKNOWN": model.TaskStatusUnknown} {
 		info, err = a.ParseTaskResult(nil, nil, []byte(`{"output":{"task_status":"`+status+`"}}`))
@@ -200,7 +200,7 @@ func TestParseTaskResultSLS(t *testing.T) {
 	info, err = a.ParseTaskResult(nil, nil, []byte(`{"code":"success","data":{"status":"FAILURE","fail_reason":"upstream rejected"}}`))
 	require.NoError(t, err)
 	assert.Equal(t, string(model.TaskStatusFailure), info.Status)
-	assert.Equal(t, "upstream rejected", info.Reason)
+	assert.Equal(t, "InternalError: "+msgInternalError, info.Reason)
 
 	_, err = a.ParseTaskResult(nil, nil, []byte(`{"code":"task_not_exist","message":"not found"}`))
 	require.Error(t, err)

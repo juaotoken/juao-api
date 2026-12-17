@@ -93,16 +93,12 @@ func TaskResponse(task *model.Task, requestID string) map[string]any {
 			response["usage"] = snapshot.Usage
 		}
 	case "FAILED", "CANCELED":
-		code := snapshot.Code
+		// Only the official restatement stored at poll time is shown. A task
+		// the host failed itself (poll limit, upstream 404) has no code, and
+		// its host-side FailReason is not for users.
+		code, message := snapshot.Code, snapshot.Message
 		if code == "" {
-			code = "InternalError"
-		}
-		message := snapshot.Message
-		if message == "" {
-			message = task.FailReason
-		}
-		if message == "" {
-			message = "task failed"
+			code, message = "InternalError", msgInternalError
 		}
 		output["code"] = code
 		output["message"] = message

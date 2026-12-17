@@ -10,6 +10,7 @@ package dashscopevideo
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -164,8 +165,15 @@ func (a *Adaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayInfo) 
 	return bytes.NewReader(data), nil
 }
 
+// DoRequest submits upstream and restates any upstream failure in Bailian's
+// official error vocabulary (see officialErrorResponse).
 func (a *Adaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, requestBody io.Reader) (*http.Response, error) {
-	return channel.DoTaskApiRequest(a, c, info, requestBody)
+	resp, err := channel.DoTaskApiRequest(a, c, info, requestBody)
+	if err != nil {
+		logRawUpstreamError(c, "request", 0, err.Error())
+		return nil, errors.New(msgInternalError)
+	}
+	return officialErrorResponse(c, resp), nil
 }
 
 type dashScopeSubmitResponse struct {
@@ -211,7 +219,14 @@ func (a *Adaptor) ParseResponse(c *gin.Context, resp *http.Response, info *relay
 			taskID = parsed.Output.TaskID
 		}
 		if taskID == "" && parsed.Code != "" {
-			return nil, service.TaskErrorWrapper(fmt.Errorf("%s: %s", parsed.Code, parsed.Message), parsed.Code, http.StatusBadGateway)
+			var ctx context.Context
+			if c != nil {
+				ctx = c
+			}
+			logRawUpstreamError(ctx, "submit", resp.StatusCode, string(body))
+			official := newOfficialError(0, parsed.Code, parsed.Message)
+			officialBody, _ := common.Marshal(map[string]string{"code": official.Code, "message": official.Message})
+			return nil, service.TaskErrorWrapper(errors.New(string(officialBody)), official.Code, official.Status)
 		}
 	}
 	if taskID == "" {
@@ -291,6 +306,13 @@ func (a *Adaptor) ParseTaskResult(task *model.Task, resp *http.Response, body []
 	case "FAILED", "CANCELED":
 		info.Status = string(model.TaskStatusFailure)
 		info.Reason = failureReason(parsed.snapshot)
+		if parsed.upstreamFailure != "" {
+			stage := "task"
+			if task != nil {
+				stage += " " + task.GetUpstreamTaskID()
+			}
+			logRawUpstreamError(nil, stage, 0, parsed.upstreamFailure)
+		}
 	default:
 		info.Status = string(model.TaskStatusUnknown)
 		info.Reason = "unrecognized status: " + parsed.status
