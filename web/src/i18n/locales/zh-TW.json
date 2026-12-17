@@ -6956,6 +6956,9 @@
     "Upstream protocol": "上游協定",
     "DashScope native (Bailian, tokease)": "DashScope 原生（百煉、tokease）",
     "SLS unified video v2 (lm.sls.cn)": "SLS 統一影片 v2（lm.sls.cn）",
-    "Clients always call the DashScope video API; this selects how requests are forwarded upstream.": "客戶端始終呼叫 DashScope 影片介面；此處選擇轉發到上游時使用的協定。"
+    "Clients always call the DashScope video API; this selects how requests are forwarded upstream.": "客戶端始終呼叫 DashScope 影片介面；此處選擇轉發到上游時使用的協定。",
+    "Volcengine task envelope (lm.sls.cn, dengjia)": "火山任務格式（lm.sls.cn、dengjia）",
+    "OpenAI video generation (tokease)": "OpenAI 影片生成格式（tokease）",
+    "Clients always call the Volcengine video API; this selects how upstream task results are read.": "客戶端始終呼叫火山影片介面；此處選擇讀取上游任務結果時使用的協定。"
   }
 }

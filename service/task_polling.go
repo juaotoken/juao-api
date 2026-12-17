@@ -46,6 +46,13 @@ type TaskDataSanitizer interface {
 	SanitizeTaskData(body []byte) []byte
 }
 
+// TaskDataSanitizerForTask is a TaskDataSanitizer that also sees the task,
+// for snapshots that must carry task fields such as the client's model name.
+// The host prefers it over SanitizeTaskData.
+type TaskDataSanitizerForTask interface {
+	SanitizeTaskDataForTask(task *model.Task, body []byte) []byte
+}
+
 // TaskCompletionSettler lets an adaptor own completion settlement outright:
 // handled=true means quota (possibly zero) is final and no host fallback runs.
 type TaskCompletionSettler interface {
@@ -581,7 +588,11 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	// own account/billing fields in the poll body, which redactVideoResponseBody
 	// does not know to strip.
 	task.Data = redactVideoResponseBody(responseBody)
-	if sanitizer, ok := adaptor.(TaskDataSanitizer); ok {
+	if sanitizer, ok := adaptor.(TaskDataSanitizerForTask); ok {
+		if sanitized := sanitizer.SanitizeTaskDataForTask(task, responseBody); sanitized != nil {
+			task.Data = sanitized
+		}
+	} else if sanitizer, ok := adaptor.(TaskDataSanitizer); ok {
 		if sanitized := sanitizer.SanitizeTaskData(responseBody); sanitized != nil {
 			task.Data = sanitized
 		}

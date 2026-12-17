@@ -1030,6 +1030,50 @@ func TestUpdateVideoSingleTaskVolcVideoChannelUsesAdaptorAndSanitizer(t *testing
 	assert.NotContains(t, string(persisted.Data), "quota")
 }
 
+// taskSanitizingPollingAdaptor also implements TaskDataSanitizerForTask; the
+// host must prefer it so the snapshot can carry the client's model name.
+type taskSanitizingPollingAdaptor struct {
+	sanitizingPollingAdaptor
+	sawTaskID string
+}
+
+func (a *taskSanitizingPollingAdaptor) SanitizeTaskDataForTask(task *model.Task, body []byte) []byte {
+	a.sawTaskID = task.TaskID
+	return []byte(`{"status":"SUCCESS","model":"` + task.Properties.OriginModelName + `"}`)
+}
+
+func TestUpdateVideoSingleTaskPrefersTaskAwareSanitizer(t *testing.T) {
+	truncate(t)
+	const userID, tokenID, channelID = 513, 513, 513
+	seedUser(t, userID, 10_000)
+	seedToken(t, tokenID, userID, "sk-volcvideo-task", 7_000)
+	ch := &model.Channel{Id: channelID, Type: constant.ChannelTypeVolcVideo, Name: "volcvideo", Key: "sk-test", Status: common.ChannelStatusEnabled}
+
+	task := makeTask(userID, channelID, 4_000, tokenID, BillingSourceWallet, 0)
+	task.TaskID = "task_volcvideo_openai"
+	task.PrivateData.UpstreamTaskID = "cgt-1"
+	task.Properties.OriginModelName = "doubao-seedance-2-5"
+	require.NoError(t, model.DB.Create(task).Error)
+
+	adaptor := &taskSanitizingPollingAdaptor{sanitizingPollingAdaptor: sanitizingPollingAdaptor{
+		scriptedPollingAdaptor: scriptedPollingAdaptor{
+			statusCode: http.StatusOK,
+			body:       []byte(`{"object":"video.generation","model":"seedance2.5","status":"completed"}`),
+			parse:      &relaycommon.TaskInfo{Status: string(model.TaskStatusSuccess), Url: "https://x/v.mp4"},
+		},
+		sanitized: []byte(`{"status":"WRONG"}`),
+	}}
+
+	require.NoError(t, updateVideoSingleTask(context.Background(), adaptor, ch, task.GetUpstreamTaskID(), map[string]*model.Task{
+		task.GetUpstreamTaskID(): task,
+	}))
+
+	var persisted model.Task
+	require.NoError(t, model.DB.First(&persisted, task.ID).Error)
+	assert.Equal(t, "task_volcvideo_openai", adaptor.sawTaskID)
+	assert.JSONEq(t, `{"status":"SUCCESS","model":"doubao-seedance-2-5"}`, string(persisted.Data))
+}
+
 func TestUpdateBatchTasksPollClassification(t *testing.T) {
 	testCases := []struct {
 		name         string

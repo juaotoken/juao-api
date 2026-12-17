@@ -4129,6 +4129,47 @@ export function ChannelMutateDrawer({
               />
             )}
 
+            {/* Volcengine Video (type 500): upstream wire format */}
+            {currentType === CHANNEL_TYPE_VOLC_VIDEO && (
+              <FormField
+                control={form.control}
+                name='other'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Upstream protocol')}</FormLabel>
+                    <Select
+                      value={
+                        field.value === 'openai-video' ? 'openai-video' : 'sls'
+                      }
+                      onValueChange={(value) => field.onChange(value)}
+                    >
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          <SelectItem value='sls'>
+                            {t('Volcengine task envelope (lm.sls.cn, dengjia)')}
+                          </SelectItem>
+                          <SelectItem value='openai-video'>
+                            {t('OpenAI video generation (tokease)')}
+                          </SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      {t(
+                        'Clients always call the Volcengine video API; this selects how upstream task results are read.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
             {/* General base_url for other types */}
             {![3, 8, 22, 36, 45].includes(currentType) && (
               <FormField

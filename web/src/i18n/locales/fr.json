@@ -6956,6 +6956,9 @@
     "Upstream protocol": "Upstream protocol",
     "DashScope native (Bailian, tokease)": "DashScope native (Bailian, tokease)",
     "SLS unified video v2 (lm.sls.cn)": "SLS unified video v2 (lm.sls.cn)",
-    "Clients always call the DashScope video API; this selects how requests are forwarded upstream.": "Clients always call the DashScope video API; this selects how requests are forwarded upstream."
+    "Clients always call the DashScope video API; this selects how requests are forwarded upstream.": "Clients always call the DashScope video API; this selects how requests are forwarded upstream.",
+    "Volcengine task envelope (lm.sls.cn, dengjia)": "Format de tâche Volcengine (lm.sls.cn, dengjia)",
+    "OpenAI video generation (tokease)": "Génération vidéo OpenAI (tokease)",
+    "Clients always call the Volcengine video API; this selects how upstream task results are read.": "Les clients appellent toujours l'API vidéo Volcengine ; ce paramètre choisit comment lire les résultats des tâches en amont."
   }
 }

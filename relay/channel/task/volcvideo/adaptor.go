@@ -36,6 +36,7 @@ var (
 	_ channel.TaskValidatedUsageFactsProvider = (*Adaptor)(nil)
 	_ service.TaskCompletionSettler           = (*Adaptor)(nil)
 	_ service.TaskSettlementLogProvider       = (*Adaptor)(nil)
+	_ service.TaskDataSanitizerForTask        = (*Adaptor)(nil)
 )
 
 // maxSubmitResponseBytes bounds how much of the upstream submit response this
@@ -45,11 +46,16 @@ const maxSubmitResponseBytes = 1 << 20 // 1 MiB
 // Adaptor is the Go-native task adaptor for Volcengine Video.
 type Adaptor struct {
 	requestBody map[string]any
+	format      string
 }
 
-// Init is a no-op: every TaskAdaptor method below receives *relaycommon.RelayInfo
-// directly as a parameter, so the adaptor never needs to cache it itself.
-func (a *Adaptor) Init(*relaycommon.RelayInfo) {}
+// Init reads the channel's upstream wire format (channel Other field).
+func (a *Adaptor) Init(info *relaycommon.RelayInfo) {
+	a.format = FormatSLS
+	if info != nil && info.ChannelMeta != nil {
+		a.format = upstreamFormat(info.ApiVersion)
+	}
+}
 
 // ValidateRequestAndSetAction reads the raw submit body (Volcengine-native
 // shape, not the host's generic TaskSubmitReq), validates the fields that
@@ -324,6 +330,24 @@ func (a *Adaptor) ParseResponse(c *gin.Context, resp *http.Response, info *relay
 		return nil, service.TaskErrorWrapper(errors.New("upstream response missing task id"), "missing_task_id", http.StatusBadGateway)
 	}
 
+	if a.format == FormatOpenAIVideo {
+		// Store the submit snapshot in the SLS shape with the client's model
+		// name, so the upstream's own model name and object type never reach
+		// users before the first poll.
+		status := parsed.Status
+		if status == "" {
+			status = "queued"
+		}
+		snapshot, err := common.Marshal(map[string]any{
+			"id": taskID, "task_id": taskID, "object": "video",
+			"model": info.OriginModelName, "status": status,
+		})
+		if err != nil {
+			return nil, service.TaskErrorWrapper(err, "invalid_response", http.StatusInternalServerError)
+		}
+		body = snapshot
+	}
+
 	return &channel.TaskSubmitResponse{UpstreamTaskID: taskID, TaskData: body}, nil
 }
 
@@ -359,7 +383,9 @@ func (a *Adaptor) FetchTask(baseURL, key string, task *model.Task, proxy string)
 // TaskInfo shape.
 func (a *Adaptor) ParseTaskResult(task *model.Task, resp *http.Response, body []byte) (*relaycommon.TaskInfo, error) {
 	var envelope pollEnvelope
-	if err := common.Unmarshal(body, &envelope); err != nil {
+	if poll, ok := decodeOpenAIVideoPoll(body); ok {
+		envelope = pollEnvelope{Code: "success", Data: poll.volcData()}
+	} else if err := common.Unmarshal(body, &envelope); err != nil {
 		return nil, fmt.Errorf("invalid poll response: %w", err)
 	}
 	if envelope.Code != "success" {
@@ -421,6 +447,21 @@ var volcTaskDataAllowlist = []string{
 // data. Returns nil if the body does not parse as JSON or its "data" field
 // is not a JSON object.
 func (a *Adaptor) SanitizeTaskData(body []byte) []byte {
+	return a.SanitizeTaskDataForTask(nil, body)
+}
+
+// SanitizeTaskDataForTask is SanitizeTaskData with the task at hand: an
+// OpenAI-format poll (tokease.cn) is rewritten into the SLS snapshot fields
+// and labelled with the client's model name instead of the upstream's.
+func (a *Adaptor) SanitizeTaskDataForTask(task *model.Task, body []byte) []byte {
+	if poll, ok := decodeOpenAIVideoPoll(body); ok {
+		out, err := common.Marshal(poll.snapshot(task))
+		if err != nil {
+			return nil
+		}
+		return out
+	}
+
 	var envelope map[string]any
 	if err := common.Unmarshal(body, &envelope); err != nil {
 		return nil
