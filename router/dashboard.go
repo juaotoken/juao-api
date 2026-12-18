@@ -23,7 +23,7 @@ func SetDashboardRouter(router *gin.Engine) {
 }
 
 // SetUsageAPIRouter registers the customer usage API: sk- token access to the
-// caller's own usage report, log rows and log exports.
+// caller's own balance, usage report, log rows and log exports.
 func SetUsageAPIRouter(router *gin.Engine) {
 	usageRouter := router.Group("/v1/usage")
 	usageRouter.Use(middleware.RouteTag("old_api"))
@@ -31,6 +31,7 @@ func SetUsageAPIRouter(router *gin.Engine) {
 	usageRouter.Use(middleware.DisableCache())
 	usageRouter.Use(middleware.UsageAPIAuth())
 	{
+		usageRouter.GET("/balance", middleware.UsageQueryRateLimit(), controller.GetUsageBalance)
 		usageRouter.GET("/report", middleware.UsageQueryRateLimit(), controller.GetUsageReport)
 		usageRouter.GET("/logs", middleware.UsageQueryRateLimit(), controller.GetUsageLogs)
 		usageRouter.POST("/export", middleware.UsageExportRateLimit(), controller.CreateUsageExport)

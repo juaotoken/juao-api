@@ -500,3 +500,20 @@ func DownloadUsageExport(c *gin.Context) {
 	}
 	c.Redirect(http.StatusFound, url)
 }
+
+// GetUsageBalance returns the remaining wallet balance of the account that
+// owns the sk- token. It reports the account, not the token, so a token with
+// unlimited quota (such as the one the creative-center app creates) still
+// shows what the customer can actually spend.
+func GetUsageBalance(c *gin.Context) {
+	quota, err := model.GetUserQuota(c.GetInt("id"), false)
+	if err != nil {
+		usageAPIFail(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	usageAPISucceed(c, http.StatusOK, gin.H{
+		"object":     "balance",
+		"quota":      quota,
+		"amount_cny": usageAmountCNY(int64(quota)),
+	})
+}
