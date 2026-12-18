@@ -31,6 +31,8 @@ const (
 var (
 	ErrWalletBindInvalid    = errors.New("invalid shared wallet binding")
 	ErrWalletMemberNotFound = errors.New("shared wallet member not found")
+	// ErrWalletMemberBalancePurchase 成员不能用共享钱包余额购买个人订阅（订阅不共享）。
+	ErrWalletMemberBalancePurchase = errors.New("共享钱包成员不能使用余额购买套餐，请使用在线支付")
 )
 
 // walletLocation 是周期切分所用的时区（北京时间，无夏令时）。

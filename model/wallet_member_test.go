@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -346,4 +347,36 @@ func TestListWalletMemberCredits(t *testing.T) {
 	assert.Zero(t, total)
 	assert.Empty(t, items)
 	assert.Equal(t, 800, getUserQuotaFromDB(t, owner.Id))
+}
+
+func TestMemberRewardsAndBalanceSpendUseSharedWallet(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	require.NoError(t, DB.AutoMigrate(&Checkin{}))
+	t.Cleanup(func() { DB.Exec("DELETE FROM checkins") })
+
+	owner, member := bindTestMember(t, 1000, 0, unlimitedWalletLimits())
+
+	// 签到奖励（事务路径）进主账号钱包
+	_, err := userCheckinWithTransaction(&Checkin{UserId: member.Id, CheckinDate: "2026-12-18", QuotaAwarded: 50, CreatedAt: 1}, member.Id, 50)
+	require.NoError(t, err)
+	assert.Equal(t, 1050, getUserQuotaFromDB(t, owner.Id))
+	assert.Equal(t, 0, getUserQuotaFromDB(t, member.Id))
+
+	// 邀请返利转余额进主账号钱包
+	transfer := int(common.QuotaPerUnit)
+	require.NoError(t, DB.Model(&User{}).Where("id = ?", member.Id).Update("aff_quota", transfer).Error)
+	memberRow := &User{Id: member.Id}
+	require.NoError(t, memberRow.TransferAffQuotaToQuota(transfer))
+	assert.Equal(t, 1050+transfer, getUserQuotaFromDB(t, owner.Id))
+	assert.Equal(t, 0, getUserQuotaFromDB(t, member.Id))
+	var after User
+	require.NoError(t, DB.Select("aff_quota").First(&after, member.Id).Error)
+	assert.Zero(t, after.AffQuota)
+
+	// 成员不能用共享余额购买个人订阅
+	plan := SubscriptionPlan{Title: "wallet-plan", PriceAmount: 1, Enabled: true, DurationUnit: "month", DurationValue: 1}
+	require.NoError(t, DB.Create(&plan).Error)
+	assert.ErrorIs(t, PurchaseSubscriptionWithBalance(member.Id, plan.Id), ErrWalletMemberBalancePurchase)
+	assert.Equal(t, 1050+transfer, getUserQuotaFromDB(t, owner.Id))
 }
