@@ -55,6 +55,8 @@ export interface AuthUser {
   stripe_customer?: string
   sidebar_modules?: string
   permissions?: UserPermissions
+  /** Number of shared-wallet members paid by this account (primary account) */
+  wallet_member_count?: number
 }
 
 export interface LoginSession {

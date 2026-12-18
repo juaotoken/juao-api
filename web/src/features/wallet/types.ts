@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { WalletMember } from '@/features/shared-wallet/types'
+
 // ============================================================================
 // Wallet Type Definitions
 // ============================================================================
@@ -224,6 +226,8 @@ export interface AffiliateTransferRequest {
  * User wallet data
  */
 export interface UserWalletData {
+  /** Shared wallet membership (balance above is the primary account wallet) */
+  shared_wallet?: WalletMember | null
   /** User ID */
   id: number
   /** Username */

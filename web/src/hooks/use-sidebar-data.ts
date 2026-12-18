@@ -37,12 +37,14 @@ import {
   Ticket,
   User,
   Users,
+  UsersRound,
   Wallet,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import type { SidebarData } from '@/components/layout/types'
 import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 /**
  * Root navigation groups for the application sidebar.
@@ -52,6 +54,9 @@ import { ROLE } from '@/lib/roles'
  */
 export function useSidebarData(): SidebarData {
   const { t } = useTranslation()
+  const isWalletOwner = useAuthStore(
+    (s) => (s.auth.user?.wallet_member_count ?? 0) > 0
+  )
 
   return {
     navGroups: [
@@ -128,6 +133,15 @@ export function useSidebarData(): SidebarData {
             url: '/asset-library',
             icon: Image,
           },
+          ...(isWalletOwner
+            ? [
+                {
+                  title: t('Member quotas'),
+                  url: '/wallet-members',
+                  icon: UsersRound,
+                },
+              ]
+            : []),
           {
             title: t('Profile'),
             url: '/profile',

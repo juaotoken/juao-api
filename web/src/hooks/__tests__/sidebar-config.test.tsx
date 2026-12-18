@@ -180,3 +180,41 @@ describe('audit log sidebar entry', () => {
     expect(titles).toContain('Audit Logs')
   })
 })
+
+describe('shared wallet member quotas entry', () => {
+  function personalTitles(walletMemberCount?: number) {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(['status'], { SidebarModulesAdmin: '' })
+    useAuthStore.getState().auth.setUser({
+      id: 1,
+      username: 'owner',
+      role: 1,
+      wallet_member_count: walletMemberCount,
+    })
+    function Wrapper(props: { children: ReactNode }) {
+      return (
+        <QueryClientProvider client={client}>
+          {props.children}
+        </QueryClientProvider>
+      )
+    }
+    const { result } = renderHook(
+      () => useSidebarConfig(useSidebarData().navGroups),
+      { wrapper: Wrapper }
+    )
+    return result.current
+      .find((group) => group.id === 'personal')
+      ?.items.map((item) => item.title)
+  }
+
+  it('primary account with members sees Member quotas', () => {
+    expect(personalTitles(2)).toContain('Member quotas')
+  })
+
+  it('account without members does not see Member quotas', () => {
+    expect(personalTitles(0)).not.toContain('Member quotas')
+    expect(personalTitles(undefined)).not.toContain('Member quotas')
+  })
+})
