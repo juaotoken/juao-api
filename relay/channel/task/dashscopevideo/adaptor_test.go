@@ -3,6 +3,7 @@ package dashscopevideo
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -124,6 +125,58 @@ func TestAdaptorRequestFormats(t *testing.T) {
 	task.PrivateData.PluginState = []byte(`{"format":"sls-v2"}`)
 	assert.Equal(t, FormatSLSV2, taskFormat(task))
 	assert.Equal(t, FormatDashScope, taskFormat(&model.Task{}))
+}
+
+func TestModelRouterFormat(t *testing.T) {
+	info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{ChannelBaseUrl: "https://mr.example/", ApiVersion: FormatModelRouter}}
+	a := &Adaptor{}
+	a.Init(info)
+	submitURL, err := a.BuildRequestURL(info)
+	require.NoError(t, err)
+	assert.Equal(t, "https://mr.example/v1/videos/generations", submitURL)
+	httpReq, _ := http.NewRequest(http.MethodPost, submitURL, nil)
+	require.NoError(t, a.BuildRequestHeader(nil, httpReq, info))
+	assert.Equal(t, "true", httpReq.Header.Get("X-MR-Async"))
+	assert.Empty(t, httpReq.Header.Get("X-DashScope-Async"))
+
+	req, err := parseVideoRequest(decode(t, `{"model":"happywan","input":{"prompt":"cat"},"parameters":{"resolution":"480P","duration":4}}`))
+	require.NoError(t, err)
+	a.request = req
+	info.UpstreamModelName = "qwen/happywan"
+	reader, err := a.BuildRequestBody(nil, info)
+	require.NoError(t, err)
+	raw, _ := io.ReadAll(reader)
+	body := decode(t, string(raw))
+	assert.Equal(t, "qwen/happywan", body["model"])
+	assert.Equal(t, map[string]any{"prompt": "cat"}, body["input"])
+
+	resp := &http.Response{Body: readCloser(`{"mr_req_id":"R1","output":{"task_id":"qwen_b646","task_status":"PENDING"},"request_id":"r1"}`)}
+	parsed, taskErr := a.ParseResponse(nil, resp, info)
+	require.Nil(t, taskErr)
+	assert.Equal(t, "qwen_b646", parsed.UpstreamTaskID)
+	assert.JSONEq(t, `{"format":"model-router"}`, string(parsed.PluginState))
+
+	var polledPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		polledPath = r.URL.Path
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	task := &model.Task{}
+	task.PrivateData.UpstreamTaskID = "qwen_b646"
+	task.PrivateData.PluginState = parsed.PluginState
+	assert.Equal(t, FormatModelRouter, taskFormat(task))
+	pollResp, err := a.FetchTask(server.URL+"/", "k", task, "")
+	require.NoError(t, err)
+	_ = pollResp.Body.Close()
+	assert.Equal(t, "/v1/tasks/qwen_b646", polledPath)
+
+	// Model Router returns the raw DashScope poll body plus mr_req_id and model.
+	info2, err := a.ParseTaskResult(task, nil, []byte(`{"model":"happywan","mr_req_id":"RN9","output":{"task_id":"qwen_b646","task_status":"SUCCEEDED","video_url":"https://oss/v.mp4","output_format":"mp4"},"request_id":"r","usage":{"SR":480,"duration":4,"fps":24,"input_video_duration":0,"output_video_duration":4,"ratio":"16:9","video_count":1}}`))
+	require.NoError(t, err)
+	assert.Equal(t, string(model.TaskStatusSuccess), info2.Status)
+	assert.Equal(t, "https://oss/v.mp4", info2.Url)
+	assert.Equal(t, map[string]any{"output_seconds": float64(4), "input_video_seconds": float64(0), "resolution": "480P"}, info2.UsageFacts)
 }
 
 func TestParseResponse(t *testing.T) {

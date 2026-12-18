@@ -25,6 +25,23 @@ import {
 } from '../constants'
 
 // ============================================================================
+// DashScope Video (type 501) upstream protocol
+// ============================================================================
+
+const DASHSCOPE_VIDEO_FORMATS = ['dashscope', 'sls-v2', 'model-router'] as const
+
+export type DashScopeVideoFormat = (typeof DASHSCOPE_VIDEO_FORMATS)[number]
+
+/**
+ * Normalizes a DashScope Video channel's `other` field to a supported upstream
+ * protocol; the backend treats any other value as `dashscope`.
+ */
+export function dashScopeVideoFormat(value: unknown): DashScopeVideoFormat {
+  const format = DASHSCOPE_VIDEO_FORMATS.find((item) => item === value)
+  return format ?? 'dashscope'
+}
+
+// ============================================================================
 // Channel Type Configuration
 // ============================================================================
 

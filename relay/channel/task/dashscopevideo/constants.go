@@ -14,6 +14,12 @@ const (
 	// /v2/video/generations with top-level fields plus an extra object, polled
 	// through GET /v1/video/generations/{task_id}.
 	FormatSLSV2 = "sls-v2"
+	// FormatModelRouter speaks the Alibaba Model Router gateway
+	// (model-router*.edu-aliyun.com): the DashScope request and poll bodies on
+	// POST /v1/videos/generations with X-MR-Async, polled through
+	// GET /v1/tasks/{task_id}. Upstream model names carry a vendor prefix
+	// (qwen/happywan), set through the channel's model mapping.
+	FormatModelRouter = "model-router"
 )
 
 // Client-facing DashScope paths served by this channel type.
@@ -66,8 +72,9 @@ const maxPromptRunes = 25000
 
 // upstreamFormat normalizes a channel's Other value to a wire format.
 func upstreamFormat(value string) string {
-	if value == FormatSLSV2 {
-		return FormatSLSV2
+	switch value {
+	case FormatSLSV2, FormatModelRouter:
+		return value
 	}
 	return FormatDashScope
 }

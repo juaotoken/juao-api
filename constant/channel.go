@@ -76,7 +76,7 @@ const ChannelTypeVolcVideo = 500
 // (DashScope) video models such as happywan, served to clients on the
 // DashScope-native paths. Like ChannelTypeVolcVideo it is numbered outside the
 // community range. Channel.Other selects the upstream wire format
-// ("dashscope" or "sls-v2").
+// ("dashscope", "sls-v2" or "model-router").
 const ChannelTypeDashScopeVideo = 501
 
 // ChannelBaseURLs 保存各渠道类型的内置默认 Base URL。

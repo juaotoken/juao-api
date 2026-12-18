@@ -198,7 +198,10 @@ import {
   supportsChannelPluginExtensions,
   supportsNewAPIUpstream,
 } from '../../lib/channel-plugin-extensions'
-import { getChannelTypeConfig } from '../../lib/channel-type-config'
+import {
+  dashScopeVideoFormat,
+  getChannelTypeConfig,
+} from '../../lib/channel-type-config'
 import {
   collectInvalidStatusCodeEntries,
   collectNewDisallowedStatusCodeRedirects,
@@ -4099,7 +4102,7 @@ export function ChannelMutateDrawer({
                   <FormItem>
                     <FormLabel>{t('Upstream protocol')}</FormLabel>
                     <Select
-                      value={field.value === 'sls-v2' ? 'sls-v2' : 'dashscope'}
+                      value={dashScopeVideoFormat(field.value)}
                       onValueChange={(value) => field.onChange(value)}
                     >
                       <FormControl>
@@ -4114,6 +4117,9 @@ export function ChannelMutateDrawer({
                           </SelectItem>
                           <SelectItem value='sls-v2'>
                             {t('SLS unified video v2 (lm.sls.cn)')}
+                          </SelectItem>
+                          <SelectItem value='model-router'>
+                            {t('Alibaba Model Router (edu-aliyun.com)')}
                           </SelectItem>
                         </SelectGroup>
                       </SelectContent>

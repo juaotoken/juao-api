@@ -659,7 +659,7 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 	case constant.ChannelTypeCoze:
 		c.Set("bot_id", channel.Other)
 	case constant.ChannelTypeDashScopeVideo:
-		// Upstream wire format: "dashscope" (default) or "sls-v2".
+		// Upstream wire format: "dashscope" (default), "sls-v2" or "model-router".
 		c.Set("api_version", channel.Other)
 	case constant.ChannelTypeVolcVideo:
 		// Upstream wire format: "sls" (default) or "tokease-openai-video".

@@ -6,6 +6,8 @@
 //   - "dashscope" (default): the same DashScope protocol, for Bailian itself
 //     and gateways that mirror it (tokease.cn).
 //   - "sls-v2": lm.sls.cn's unified /v2/video/generations protocol.
+//   - "model-router": the Alibaba Model Router gateway, DashScope bodies on
+//     /v1/videos/generations and /v1/tasks/{task_id}.
 package dashscopevideo
 
 import (
@@ -128,8 +130,11 @@ func (a *Adaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, error) {
 		return "", errors.New("channel base url is empty")
 	}
 	base := strings.TrimSuffix(info.ChannelBaseUrl, "/")
-	if a.format == FormatSLSV2 {
+	switch a.format {
+	case FormatSLSV2:
 		return base + "/v2/video/generations", nil
+	case FormatModelRouter:
+		return base + "/v1/videos/generations", nil
 	}
 	return base + SubmitPath, nil
 }
@@ -138,8 +143,11 @@ func (a *Adaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info *re
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+info.ApiKey)
-	if a.format == FormatDashScope {
+	switch a.format {
+	case FormatDashScope:
 		req.Header.Set("X-DashScope-Async", "enable")
+	case FormatModelRouter:
+		req.Header.Set("X-MR-Async", "true")
 	}
 	return nil
 }
@@ -267,8 +275,11 @@ func (a *Adaptor) FetchTask(baseURL, key string, task *model.Task, proxy string)
 	base := strings.TrimSuffix(baseURL, "/")
 	upstreamID := url.PathEscape(task.GetUpstreamTaskID())
 	fullURL := base + TaskPath + upstreamID
-	if taskFormat(task) == FormatSLSV2 {
+	switch taskFormat(task) {
+	case FormatSLSV2:
 		fullURL = base + "/v1/video/generations/" + upstreamID
+	case FormatModelRouter:
+		fullURL = base + "/v1/tasks/" + upstreamID
 	}
 	req, err := http.NewRequest(http.MethodGet, fullURL, nil)
 	if err != nil {
