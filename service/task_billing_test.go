@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	kittypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
@@ -59,6 +60,8 @@ func TestMain(m *testing.M) {
 		&model.PlatformAsset{},
 		&model.PlatformAssetGroup{},
 		&model.UserAssetSetting{},
+		&model.WalletMember{},
+		&model.WalletCredit{},
 	); err != nil {
 		panic("failed to migrate: " + err.Error())
 	}
@@ -86,6 +89,8 @@ func truncate(t *testing.T) {
 		model.DB.Exec("DELETE FROM platform_assets")
 		model.DB.Exec("DELETE FROM platform_asset_groups")
 		model.DB.Exec("DELETE FROM user_asset_quota")
+		model.DB.Exec("DELETE FROM wallet_members")
+		model.DB.Exec("DELETE FROM wallet_credits")
 	})
 }
 
@@ -2160,4 +2165,83 @@ func TestRefundTaskQuota_DerivesOriginalFromDiscountWhenSummaryMissing(t *testin
 	assert.Zero(t, cost.ConsumedQuota)
 	assert.Equal(t, 0.9, cost.Discount)
 	assert.InDelta(t, 2000.0, cost.OriginalQuota, 1e-6)
+}
+
+// ---------------------------------------------------------------------------
+// Shared wallet (paid primary account)
+// ---------------------------------------------------------------------------
+
+func seedSharedWallet(t *testing.T, ownerID, memberID, ownerQuota int, limits model.WalletMemberLimits) {
+	t.Helper()
+	require.NoError(t, model.DB.Create(&model.User{Id: ownerID, Username: "wallet_owner", Quota: ownerQuota, Status: common.UserStatusEnabled, AuthVersion: 1, AffCode: "wallet-owner"}).Error)
+	require.NoError(t, model.DB.Create(&model.User{Id: memberID, Username: "wallet_member", Status: common.UserStatusEnabled, AuthVersion: 1, AffCode: "wallet-member"}).Error)
+	require.NoError(t, model.BindWalletMember(memberID, ownerID, limits))
+}
+
+func newSharedWalletContext() *gin.Context {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	return c
+}
+
+func TestBillingSessionChargesOwnerAndEnforcesMemberDailyLimit(t *testing.T) {
+	truncate(t)
+	const ownerID, memberID = 801, 802
+	seedSharedWallet(t, ownerID, memberID, 10_000_000, model.WalletMemberLimits{TotalLimit: -1, PeriodType: model.WalletPeriodDay, PeriodLimit: 100})
+
+	info := &relaycommon.RelayInfo{UserId: memberID, IsPlayground: true, TokenUnlimited: true}
+	session, apiErr := NewBillingSession(newSharedWalletContext(), info, 80)
+	require.Nil(t, apiErr)
+	assert.Equal(t, 80, session.GetPreConsumedQuota(), "members never take the trust bypass")
+	assert.Equal(t, 9_999_920, getUserQuota(t, ownerID))
+	assert.Zero(t, getUserQuota(t, memberID))
+
+	require.NoError(t, session.Settle(120))
+	assert.Equal(t, 9_999_880, getUserQuota(t, ownerID))
+	member, err := model.GetWalletMember(memberID)
+	require.NoError(t, err)
+	assert.EqualValues(t, 120, member.PeriodUsed)
+
+	_, apiErr = NewBillingSession(newSharedWalletContext(), &relaycommon.RelayInfo{UserId: memberID, IsPlayground: true, TokenUnlimited: true}, 10)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, kittypes.ErrorCodeInsufficientUserQuota, apiErr.GetErrorCode())
+	assert.Equal(t, http.StatusForbidden, apiErr.StatusCode)
+	assert.Contains(t, apiErr.Error(), "今日")
+	assert.Equal(t, 9_999_880, getUserQuota(t, ownerID))
+}
+
+func TestBillingSessionRefundRestoresOwnerAndMemberUsage(t *testing.T) {
+	truncate(t)
+	const ownerID, memberID = 811, 812
+	seedSharedWallet(t, ownerID, memberID, 10_000, model.WalletMemberLimits{TotalLimit: 500, PeriodType: model.WalletPeriodNone, PeriodLimit: -1})
+
+	info := &relaycommon.RelayInfo{UserId: memberID, IsPlayground: false, TokenUnlimited: true, TokenId: 1, TokenKey: "sk-shared"}
+	seedToken(t, 1, memberID, "sk-shared", 0)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", 1).Update("unlimited_quota", true).Error)
+	session, apiErr := NewBillingSession(newSharedWalletContext(), info, 300)
+	require.Nil(t, apiErr)
+	assert.Equal(t, 9_700, getUserQuota(t, ownerID))
+
+	require.NoError(t, session.funding.Refund())
+	assert.Equal(t, 10_000, getUserQuota(t, ownerID))
+	member, err := model.GetWalletMember(memberID)
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, member.TotalUsed)
+}
+
+func TestRefundTaskQuotaUsesPayerSnapshotAfterUnbind(t *testing.T) {
+	truncate(t)
+	ctx := context.Background()
+	const ownerID, memberID, channelID = 821, 822, 1
+	seedSharedWallet(t, ownerID, memberID, 10_000, model.WalletMemberLimits{TotalLimit: -1, PeriodType: model.WalletPeriodNone, PeriodLimit: -1})
+	seedChannel(t, channelID)
+
+	task := makeTask(memberID, channelID, 3_000, 0, BillingSourceWallet, 0)
+	task.PrivateData.WalletUserId = ownerID
+	require.NoError(t, model.DB.Create(task).Error)
+	require.NoError(t, model.UnbindWalletMember(memberID))
+
+	assert.True(t, RefundTaskQuota(ctx, task, "task failed"))
+	assert.Equal(t, 13_000, getUserQuota(t, ownerID))
+	assert.Zero(t, getUserQuota(t, memberID))
 }

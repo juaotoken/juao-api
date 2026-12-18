@@ -11,7 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const userCacheSchemaVersion = 2
+const userCacheSchemaVersion = 3
 
 type UserBase struct {
 	Id          int    `json:"id"`
@@ -24,6 +24,8 @@ type UserBase struct {
 	Setting     string `json:"setting"`
 	AuthVersion int64  `json:"-"`
 	CacheSchema int    `json:"-"`
+	// WalletUserId 是共享钱包主账号，0 表示使用自己的钱包。
+	WalletUserId int `json:"-"`
 }
 
 func (user *UserBase) WriteContext(c *gin.Context) {
@@ -159,6 +161,7 @@ func syncCreditUserQuotaCache(userId int, quota int, operation string) {
 	if quota <= 0 {
 		return
 	}
+	userId = WalletUserId(userId)
 	if err := cacheIncrUserQuota(userId, int64(quota)); err != nil {
 		common.SysLog(fmt.Sprintf("failed to sync %s credit to user quota cache: %s", operation, err.Error()))
 	}

@@ -143,6 +143,9 @@ type RelayInfo struct {
 	// BillingSource indicates whether this request is billed from wallet quota or subscription.
 	// "" or "wallet" => wallet; "subscription" => subscription
 	BillingSource string
+	// WalletUserId is the wallet that pays for this request: the shared-wallet
+	// owner for a member, otherwise UserId. Set when wallet billing is chosen.
+	WalletUserId int
 	// SubscriptionId is the user_subscriptions.id used when BillingSource == "subscription"
 	SubscriptionId int
 	// SubscriptionPreConsumed is the amount pre-consumed on subscription item (quota units or 1)

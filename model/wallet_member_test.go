@@ -1,0 +1,349 @@
+package model
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setWalletTestNow(t *testing.T, now time.Time) {
+	t.Helper()
+	old := walletNow
+	walletNow = func() time.Time { return now }
+	t.Cleanup(func() { walletNow = old })
+}
+
+func bindTestMember(t *testing.T, ownerQuota int, memberQuota int, limits WalletMemberLimits) (owner User, member User) {
+	t.Helper()
+	owner = createReserveTestUser(t, ownerQuota)
+	member = createReserveTestUser(t, memberQuota)
+	require.NoError(t, BindWalletMember(member.Id, owner.Id, limits))
+	return owner, member
+}
+
+func getWalletMemberFromDB(t *testing.T, userId int) WalletMember {
+	t.Helper()
+	var m WalletMember
+	require.NoError(t, DB.First(&m, "user_id = ?", userId).Error)
+	return m
+}
+
+func unlimitedWalletLimits() WalletMemberLimits {
+	return WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodNone, PeriodLimit: -1}
+}
+
+func TestBindWalletMemberMovesBalanceAndRedirectsWallet(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	owner, member := bindTestMember(t, 1000, 300, unlimitedWalletLimits())
+
+	assert.Equal(t, 1300, getUserQuotaFromDB(t, owner.Id))
+	assert.Equal(t, 0, getUserQuotaFromDB(t, member.Id))
+	assert.Equal(t, owner.Id, WalletUserId(member.Id))
+	assert.Equal(t, owner.Id, WalletUserId(owner.Id))
+
+	quota, err := GetUserQuota(member.Id, true)
+	require.NoError(t, err)
+	assert.Equal(t, 1300, quota)
+
+	require.NoError(t, IncreaseUserQuota(member.Id, 50, true))
+	require.NoError(t, DecreaseUserQuota(member.Id, 20, true))
+	assert.Equal(t, 1330, getUserQuotaFromDB(t, owner.Id))
+	assert.Equal(t, 0, getUserQuotaFromDB(t, member.Id))
+
+	reserved, err := TryReserveUserQuota(member.Id, 30)
+	require.NoError(t, err)
+	assert.True(t, reserved)
+	assert.Equal(t, 1300, getUserQuotaFromDB(t, owner.Id))
+}
+
+func TestBindWalletMemberRejectsInvalidRelations(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	owner, member := bindTestMember(t, 0, 0, unlimitedWalletLimits())
+	other := createReserveTestUser(t, 0)
+
+	assert.ErrorIs(t, BindWalletMember(other.Id, other.Id, unlimitedWalletLimits()), ErrWalletBindInvalid)
+	assert.ErrorIs(t, BindWalletMember(other.Id, member.Id, unlimitedWalletLimits()), ErrWalletBindInvalid, "owner must not be a member")
+	assert.ErrorIs(t, BindWalletMember(owner.Id, other.Id, unlimitedWalletLimits()), ErrWalletBindInvalid, "an account with members cannot become a member")
+	assert.ErrorIs(t, BindWalletMember(member.Id, other.Id, unlimitedWalletLimits()), ErrWalletBindInvalid, "already a member")
+	assert.ErrorIs(t, BindWalletMember(other.Id, owner.Id, WalletMemberLimits{TotalLimit: -1, PeriodType: "week", PeriodLimit: -1}), ErrWalletBindInvalid)
+}
+
+func TestUnbindWalletMemberRestoresOwnWallet(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	owner, member := bindTestMember(t, 1000, 200, unlimitedWalletLimits())
+	require.NoError(t, UnbindWalletMember(member.Id))
+
+	assert.Equal(t, member.Id, WalletUserId(member.Id))
+	assert.Equal(t, 1200, getUserQuotaFromDB(t, owner.Id), "balance is not returned on unbind")
+	assert.Equal(t, 0, getUserQuotaFromDB(t, member.Id))
+	var count int64
+	require.NoError(t, DB.Model(&WalletMember{}).Where("user_id = ?", member.Id).Count(&count).Error)
+	assert.Zero(t, count)
+	assert.ErrorIs(t, UnbindWalletMember(member.Id), ErrWalletMemberNotFound)
+}
+
+func TestReserveWalletQuotaEnforcesTotalLimit(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	setWalletTestNow(t, time.Date(2026, 12, 18, 10, 0, 0, 0, walletLocation))
+
+	owner, member := bindTestMember(t, 1000, 0, WalletMemberLimits{TotalLimit: 100, PeriodType: WalletPeriodNone, PeriodLimit: -1})
+
+	reserved, err := ReserveWalletQuota(member.Id, 80)
+	require.NoError(t, err)
+	assert.True(t, reserved)
+
+	reserved, err = ReserveWalletQuota(member.Id, 30)
+	assert.False(t, reserved)
+	var limitErr *WalletLimitError
+	require.ErrorAs(t, err, &limitErr)
+	assert.Equal(t, WalletLimitTotal, limitErr.Kind)
+
+	assert.Equal(t, 920, getUserQuotaFromDB(t, owner.Id))
+	assert.EqualValues(t, 80, getWalletMemberFromDB(t, member.Id).TotalUsed)
+}
+
+func TestReserveWalletQuotaEnforcesAndResetsDailyLimit(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	day1 := time.Date(2026, 12, 18, 23, 50, 0, 0, walletLocation)
+	setWalletTestNow(t, day1)
+
+	_, member := bindTestMember(t, 1000, 0, WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodDay, PeriodLimit: 50})
+
+	reserved, err := ReserveWalletQuota(member.Id, 50)
+	require.NoError(t, err)
+	require.True(t, reserved)
+
+	reserved, err = ReserveWalletQuota(member.Id, 1)
+	assert.False(t, reserved)
+	var limitErr *WalletLimitError
+	require.ErrorAs(t, err, &limitErr)
+	assert.Equal(t, WalletLimitDay, limitErr.Kind)
+
+	setWalletTestNow(t, day1.Add(20*time.Minute))
+	reserved, err = ReserveWalletQuota(member.Id, 40)
+	require.NoError(t, err)
+	assert.True(t, reserved)
+
+	m := getWalletMemberFromDB(t, member.Id)
+	assert.EqualValues(t, 40, m.PeriodUsed)
+	assert.EqualValues(t, 90, m.TotalUsed)
+	assert.Equal(t, time.Date(2026, 12, 19, 0, 0, 0, 0, walletLocation).Unix(), m.PeriodStart)
+}
+
+func TestReserveWalletQuotaMonthlyLimitResetsOnNewMonth(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	setWalletTestNow(t, time.Date(2026, 11, 30, 12, 0, 0, 0, walletLocation))
+
+	_, member := bindTestMember(t, 1000, 0, WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodMonth, PeriodLimit: 100})
+
+	reserved, err := ReserveWalletQuota(member.Id, 100)
+	require.NoError(t, err)
+	require.True(t, reserved)
+
+	setWalletTestNow(t, time.Date(2026, 12, 15, 12, 0, 0, 0, walletLocation))
+	reserved, err = ReserveWalletQuota(member.Id, 100)
+	require.NoError(t, err)
+	assert.True(t, reserved)
+	assert.EqualValues(t, 100, getWalletMemberFromDB(t, member.Id).PeriodUsed)
+}
+
+func TestReserveWalletQuotaRollsBackMemberUsageWhenOwnerInsufficient(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	setWalletTestNow(t, time.Date(2026, 12, 18, 10, 0, 0, 0, walletLocation))
+
+	owner, member := bindTestMember(t, 10, 0, WalletMemberLimits{TotalLimit: 1000, PeriodType: WalletPeriodDay, PeriodLimit: 1000})
+
+	reserved, err := ReserveWalletQuota(member.Id, 50)
+	require.NoError(t, err)
+	assert.False(t, reserved)
+
+	m := getWalletMemberFromDB(t, member.Id)
+	assert.EqualValues(t, 0, m.TotalUsed)
+	assert.EqualValues(t, 0, m.PeriodUsed)
+	assert.Equal(t, 10, getUserQuotaFromDB(t, owner.Id))
+}
+
+func TestChargeWalletQuotaTracksMemberUsage(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, walletLocation)
+	setWalletTestNow(t, now)
+
+	owner, member := bindTestMember(t, 1000, 0, WalletMemberLimits{TotalLimit: 100, PeriodType: WalletPeriodDay, PeriodLimit: 100})
+
+	// Settlement charges are unconditional, like wallet debt.
+	require.NoError(t, ChargeWalletQuota(member.Id, 0, 150))
+	m := getWalletMemberFromDB(t, member.Id)
+	assert.EqualValues(t, 150, m.TotalUsed)
+	assert.EqualValues(t, 150, m.PeriodUsed)
+	assert.Equal(t, 850, getUserQuotaFromDB(t, owner.Id))
+
+	// Refunds never drive usage below zero.
+	require.NoError(t, ChargeWalletQuota(member.Id, 0, -200))
+	m = getWalletMemberFromDB(t, member.Id)
+	assert.EqualValues(t, 0, m.TotalUsed)
+	assert.EqualValues(t, 0, m.PeriodUsed)
+	assert.Equal(t, 1050, getUserQuotaFromDB(t, owner.Id))
+
+	// A refund that arrives after the period rolled over only reduces the total.
+	require.NoError(t, ChargeWalletQuota(member.Id, 0, 60))
+	setWalletTestNow(t, now.Add(24*time.Hour))
+	require.NoError(t, ChargeWalletQuota(member.Id, 0, -60))
+	m = getWalletMemberFromDB(t, member.Id)
+	assert.EqualValues(t, 0, m.TotalUsed)
+	assert.EqualValues(t, 60, m.PeriodUsed, "old-period usage is cleared by the next reserve, not by a late refund")
+}
+
+func TestChargeWalletQuotaUsesPayerSnapshot(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	setWalletTestNow(t, time.Date(2026, 12, 18, 10, 0, 0, 0, walletLocation))
+
+	owner, member := bindTestMember(t, 1000, 0, unlimitedWalletLimits())
+	require.NoError(t, UnbindWalletMember(member.Id))
+
+	// A task submitted while bound refunds the owner who paid for it.
+	require.NoError(t, ChargeWalletQuota(member.Id, owner.Id, -100))
+	assert.Equal(t, 1100, getUserQuotaFromDB(t, owner.Id))
+	assert.Equal(t, 0, getUserQuotaFromDB(t, member.Id))
+}
+
+func TestNonMemberWalletUnaffected(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	user := createReserveTestUser(t, 100)
+	assert.Equal(t, user.Id, WalletUserId(user.Id))
+	reserved, err := ReserveWalletQuota(user.Id, 60)
+	require.NoError(t, err)
+	assert.True(t, reserved)
+	require.NoError(t, ChargeWalletQuota(user.Id, 0, 10))
+	assert.Equal(t, 30, getUserQuotaFromDB(t, user.Id))
+}
+
+func TestUpdateWalletMemberLimitsScopedToOwner(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	setWalletTestNow(t, time.Date(2026, 12, 18, 10, 0, 0, 0, walletLocation))
+
+	owner, member := bindTestMember(t, 1000, 0, WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodDay, PeriodLimit: 100})
+	other := createReserveTestUser(t, 0)
+	require.NoError(t, ChargeWalletQuota(member.Id, 0, 40))
+
+	newLimits := WalletMemberLimits{TotalLimit: 500, PeriodType: WalletPeriodDay, PeriodLimit: 30}
+	assert.ErrorIs(t, UpdateWalletMemberLimits(member.Id, other.Id, newLimits), ErrWalletMemberNotFound)
+	require.NoError(t, UpdateWalletMemberLimits(member.Id, owner.Id, newLimits))
+	m := getWalletMemberFromDB(t, member.Id)
+	assert.EqualValues(t, 500, m.TotalLimit)
+	assert.EqualValues(t, 30, m.PeriodLimit)
+	assert.EqualValues(t, 40, m.PeriodUsed, "same period type keeps usage")
+
+	require.NoError(t, UpdateWalletMemberLimits(member.Id, owner.Id, WalletMemberLimits{TotalLimit: 500, PeriodType: WalletPeriodMonth, PeriodLimit: 300}))
+	m = getWalletMemberFromDB(t, member.Id)
+	assert.Equal(t, WalletPeriodMonth, m.PeriodType)
+	assert.EqualValues(t, 0, m.PeriodUsed, "changing period type restarts the period")
+	assert.Equal(t, time.Date(2026, 12, 1, 0, 0, 0, 0, walletLocation).Unix(), m.PeriodStart)
+
+	// 0 = admin-only override (owner id 0) is allowed.
+	require.NoError(t, UpdateWalletMemberLimits(member.Id, 0, unlimitedWalletLimits()))
+}
+
+func TestCreditTopUpQuotaGoesToOwnerWallet(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	owner, member := bindTestMember(t, 100, 0, unlimitedWalletLimits())
+	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
+		return creditTopUpQuota(tx, member.Id, 500, map[string]any{"stripe_customer": "cus_member"}, "stripe")
+	}))
+	assert.Equal(t, 600, getUserQuotaFromDB(t, owner.Id))
+	assert.Equal(t, 0, getUserQuotaFromDB(t, member.Id))
+
+	var m User
+	require.NoError(t, DB.Select("stripe_customer").First(&m, member.Id).Error)
+	assert.Equal(t, "cus_member", m.StripeCustomer, "profile updates stay on the paying member")
+	require.NoError(t, ValidateTopUpQuotaCapacity(member.Id, 1))
+}
+
+func TestWalletMemberUsageSummaryScopedToOwnerAndBindTime(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	bindTime := time.Date(2026, 12, 10, 12, 0, 0, 0, walletLocation)
+	setWalletTestNow(t, bindTime)
+	owner, member := bindTestMember(t, 0, 0, unlimitedWalletLimits())
+	_, foreign := bindTestMember(t, 0, 0, unlimitedWalletLimits())
+
+	rows := []QuotaData{
+		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: bindTime.Add(-time.Hour).Unix(), Count: 9, Quota: 900, TokenUsed: 9, TokenID: 1},
+		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: bindTime.Add(time.Hour).Unix(), Count: 2, Quota: 200, TokenUsed: 20, TokenID: 1},
+		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: bindTime.Add(2 * time.Hour).Unix(), Count: 1, Quota: 100, TokenUsed: 10, TokenID: 2},
+		{UserID: member.Id, Username: member.Username, ModelName: "m2", CreatedAt: bindTime.Add(26 * time.Hour).Unix(), Count: 1, Quota: 50, TokenUsed: 5},
+		{UserID: foreign.Id, Username: foreign.Username, ModelName: "m1", CreatedAt: bindTime.Add(time.Hour).Unix(), Count: 7, Quota: 700},
+	}
+	require.NoError(t, DB.Create(&rows).Error)
+
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, walletLocation).Unix()
+	end := time.Date(2026, 12, 31, 0, 0, 0, 0, walletLocation).Unix()
+	items, err := GetWalletMemberUsageSummary(owner.Id, 0, start, end, WalletPeriodDay)
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	assert.Equal(t, WalletUsageSummaryItem{UserId: member.Id, Username: member.Username, ModelName: "m1", Bucket: "2026-12-10", Requests: 3, Tokens: 30, Quota: 300}, items[0])
+	assert.Equal(t, WalletUsageSummaryItem{UserId: member.Id, Username: member.Username, ModelName: "m2", Bucket: "2026-12-11", Requests: 1, Tokens: 5, Quota: 50}, items[1])
+
+	items, err = GetWalletMemberUsageSummary(owner.Id, 0, start, end, WalletPeriodMonth)
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	assert.Equal(t, "2026-12", items[0].Bucket)
+
+	items, err = GetWalletMemberUsageSummary(owner.Id, foreign.Id, start, end, WalletPeriodDay)
+	require.NoError(t, err)
+	assert.Empty(t, items, "member filter cannot reach another owner's member")
+}
+
+func TestListWalletMemberCredits(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	setWalletTestNow(t, time.Date(2026, 12, 10, 12, 0, 0, 0, walletLocation))
+	owner, member := bindTestMember(t, 0, 0, unlimitedWalletLimits())
+	_, foreign := bindTestMember(t, 0, 0, unlimitedWalletLimits())
+	plain := createReserveTestUser(t, 0)
+
+	for _, c := range []struct {
+		userId int
+		quota  int
+		source string
+	}{{member.Id, 500, "epay"}, {foreign.Id, 700, "epay"}, {plain.Id, 900, "epay"}, {member.Id, 300, "redemption"}} {
+		require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
+			return creditTopUpQuota(tx, c.userId, c.quota, nil, c.source)
+		}))
+	}
+
+	items, total, err := ListWalletMemberCredits(owner.Id, 0, 0, 20)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, total)
+	require.Len(t, items, 2)
+	assert.Equal(t, member.Id, items[0].UserId)
+	assert.Equal(t, member.Username, items[0].Username)
+	assert.ElementsMatch(t, []int{500, 300}, []int{items[0].Quota, items[1].Quota})
+
+	items, total, err = ListWalletMemberCredits(owner.Id, foreign.Id, 0, 20)
+	require.NoError(t, err)
+	assert.Zero(t, total)
+	assert.Empty(t, items)
+	assert.Equal(t, 800, getUserQuotaFromDB(t, owner.Id))
+}

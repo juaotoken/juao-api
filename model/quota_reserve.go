@@ -169,6 +169,7 @@ func TryReserveUserQuota(id int, quota int) (bool, error) {
 	if quota == 0 {
 		return true, nil
 	}
+	id = WalletUserId(id)
 	if !common.RedisEnabled {
 		return reserveUserQuotaDB(id, quota)
 	}

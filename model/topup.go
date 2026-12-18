@@ -74,7 +74,7 @@ func ValidateTopUpQuotaCapacity(userId int, creditedQuota int) error {
 	}
 
 	var user User
-	if err := DB.Select("quota").Where("id = ?", userId).First(&user).Error; err != nil {
+	if err := DB.Select("quota").Where("id = ?", WalletUserId(userId)).First(&user).Error; err != nil {
 		return err
 	}
 	if user.Quota > maxCurrentQuota {
@@ -86,10 +86,36 @@ func ValidateTopUpQuotaCapacity(userId int, creditedQuota int) error {
 // creditTopUpQuota atomically enforces the wallet ceiling while adding quota.
 // Keeping the predicate and increment in one UPDATE prevents two
 // concurrent callbacks from both passing a separate read/check.
-func creditTopUpQuota(tx *gorm.DB, userId int, creditedQuota int, updates map[string]any) error {
+//
+// 共享钱包成员的充值进主账号钱包，并记一条 WalletCredit 供主账号查看；
+// updates（如 stripe_customer）仍写在付款的成员本人。
+func creditTopUpQuota(tx *gorm.DB, userId int, creditedQuota int, updates map[string]any, source string) error {
 	maxCurrentQuota, err := topUpQuotaMaxCurrent(creditedQuota)
 	if err != nil {
 		return err
+	}
+
+	walletUserId, err := walletUserIdTx(tx, userId)
+	if err != nil {
+		return err
+	}
+	if walletUserId != userId {
+		if len(updates) > 0 {
+			if err := tx.Model(&User{}).Where("id = ?", userId).Updates(updates).Error; err != nil {
+				return err
+			}
+			updates = nil
+		}
+		if err := tx.Create(&WalletCredit{
+			OwnerId:   walletUserId,
+			UserId:    userId,
+			Quota:     creditedQuota,
+			Source:    source,
+			CreatedAt: common.GetTimestamp(),
+		}).Error; err != nil {
+			return err
+		}
+		userId = walletUserId
 	}
 
 	updateFields := make(map[string]any, len(updates)+1)
@@ -214,7 +240,7 @@ func RechargeEpay(tradeNo string, actualPaymentMethod string, callerIp string) (
 		if err := tx.Save(topUp).Error; err != nil {
 			return err
 		}
-		return creditTopUpQuota(tx, topUp.UserId, quotaToAdd, nil)
+		return creditTopUpQuota(tx, topUp.UserId, quotaToAdd, nil, PaymentProviderEpay)
 	})
 	if err != nil {
 		if !errors.Is(err, ErrTopUpNotFound) && !errors.Is(err, ErrPaymentMethodMismatch) && !errors.Is(err, ErrTopUpStatusInvalid) {
@@ -274,7 +300,7 @@ func Recharge(referenceId string, customerId string, callerIp string) (err error
 		}
 		return creditTopUpQuota(tx, topUp.UserId, quota, map[string]any{
 			"stripe_customer": customerId,
-		})
+		}, PaymentMethodStripe)
 	})
 
 	if err != nil {
@@ -502,7 +528,7 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 		}
 
 		// 增加用户额度（立即写库，保持一致性）
-		if err := creditTopUpQuota(tx, topUp.UserId, quotaToAdd, nil); err != nil {
+		if err := creditTopUpQuota(tx, topUp.UserId, quotaToAdd, nil, "manual"); err != nil {
 			return err
 		}
 
@@ -579,7 +605,7 @@ func RechargeCreem(referenceId string, customerEmail string, customerName string
 			}
 		}
 
-		return creditTopUpQuota(tx, topUp.UserId, quota, updateFields)
+		return creditTopUpQuota(tx, topUp.UserId, quota, updateFields, PaymentMethodCreem)
 	})
 
 	if err != nil {
@@ -637,7 +663,7 @@ func RechargeWaffo(tradeNo string, callerIp string) (err error) {
 			return err
 		}
 
-		return creditTopUpQuota(tx, topUp.UserId, quotaToAdd, nil)
+		return creditTopUpQuota(tx, topUp.UserId, quotaToAdd, nil, PaymentMethodWaffo)
 	})
 
 	if err != nil {
@@ -697,7 +723,7 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 			return err
 		}
 
-		return creditTopUpQuota(tx, topUp.UserId, quotaToAdd, nil)
+		return creditTopUpQuota(tx, topUp.UserId, quotaToAdd, nil, PaymentMethodWaffoPancake)
 	})
 
 	if err != nil {

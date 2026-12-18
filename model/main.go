@@ -357,6 +357,8 @@ func migrateDB() error {
 		&PlatformAsset{},
 		&PlatformAssetGroup{},
 		&UserAssetSetting{},
+		&WalletMember{},
+		&WalletCredit{},
 		&Model{},
 		&Vendor{},
 		&PrefillGroup{},
