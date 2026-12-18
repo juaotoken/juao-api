@@ -78,7 +78,7 @@ func TestSharedWalletAdminBindAndOwnerManagement(t *testing.T) {
 	assert.Equal(t, 0, walletUserQuota(t, db, member.Id))
 
 	// 成员的个人信息显示共享钱包余额与自己的额度
-	memberRow, err := model.GetUserById(member.Id, true)
+	memberRow, err := model.GetSelfUserById(member.Id)
 	require.NoError(t, err)
 	self := buildSelfUserData(memberRow)
 	assert.Equal(t, 1200, self["quota"])
@@ -86,7 +86,7 @@ func TestSharedWalletAdminBindAndOwnerManagement(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, owner.Username, shared.OwnerUsername)
 	assert.EqualValues(t, 100, shared.PeriodLimit)
-	ownerRow, err := model.GetUserById(owner.Id, true)
+	ownerRow, err := model.GetSelfUserById(owner.Id)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, buildSelfUserData(ownerRow)["wallet_member_count"])
 
