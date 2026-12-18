@@ -142,6 +142,12 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/aff_transfer", middleware.UserCriticalRateLimit("aff-transfer"), controller.TransferAffQuota)
 				selfRoute.PUT("/setting", controller.UpdateUserSetting)
 
+				// 共享钱包：主账号管理成员额度、查看消费汇总与成员充值
+				selfRoute.GET("/wallet-members", controller.GetWalletMembers)
+				selfRoute.GET("/wallet-members/usage", middleware.SearchRateLimit(), controller.GetWalletMemberUsage)
+				selfRoute.GET("/wallet-members/credits", controller.GetWalletMemberCredits)
+				selfRoute.PUT("/wallet-members/:member_id", middleware.CriticalRateLimit(), controller.UpdateWalletMemberLimitsSelf)
+
 				// 2FA routes
 				selfRoute.GET("/2fa/status", controller.Get2FAStatus)
 				selfRoute.POST("/2fa/setup", middleware.UserCriticalRateLimit("security-verification"), middleware.DisableCache(), controller.Setup2FA)
@@ -174,6 +180,10 @@ func SetApiRouter(router *gin.Engine) {
 				adminRoute.PUT("/", controller.UpdateUser)
 				adminRoute.DELETE("/:id", controller.DeleteUser)
 				adminRoute.DELETE("/:id/reset_passkey", controller.AdminResetPasskey)
+				adminRoute.GET("/:id/wallet", controller.AdminGetUserWallet)
+				adminRoute.POST("/:id/wallet", controller.AdminBindUserWallet)
+				adminRoute.PUT("/:id/wallet", controller.AdminUpdateUserWallet)
+				adminRoute.DELETE("/:id/wallet", controller.AdminUnbindUserWallet)
 
 				// Admin 2FA routes
 				adminRoute.GET("/2fa/stats", controller.Admin2FAStats)

@@ -44,6 +44,10 @@ func manageUserQuota(c *gin.Context, req ManageRequest) {
 		markAuditLogged(c)
 	}()
 
+	if model.IsWalletMember(req.Id) {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "该用户使用主账号的共享钱包，请调整主账号的余额"})
+		return
+	}
 	adjustment, err := model.AdjustUserQuota(req.Id, c.GetInt("role"), req.Mode, req.Value)
 	if err != nil {
 		switch {

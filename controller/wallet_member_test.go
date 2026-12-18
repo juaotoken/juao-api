@@ -1,0 +1,219 @@
+package controller
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupWalletTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.WalletMember{}, &model.WalletCredit{}, &model.QuotaData{}))
+	return db
+}
+
+func createWalletTestUser(t *testing.T, db *gorm.DB, username string, quota int) model.User {
+	t.Helper()
+	user := model.User{
+		Username: username, Password: "unused-password-hash", Role: common.RoleCommonUser,
+		Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, Quota: quota,
+		AffCode: "aff-" + username,
+	}
+	require.NoError(t, db.Create(&user).Error)
+	return user
+}
+
+func performWalletRequest(t *testing.T, handler gin.HandlerFunc, method, target string, body string, actorId, actorRole int, params gin.Params) map[string]any {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(method, target, strings.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("id", actorId)
+	c.Set("role", actorRole)
+	c.Set("username", "operator")
+	c.Params = params
+	handler(c)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	var resp map[string]any
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &resp))
+	return resp
+}
+
+func walletUserQuota(t *testing.T, db *gorm.DB, id int) int {
+	t.Helper()
+	var quota int
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", id).Select("quota").Scan(&quota).Error)
+	return quota
+}
+
+func idParam(id int) gin.Params {
+	return gin.Params{{Key: "id", Value: fmt.Sprint(id)}}
+}
+
+func TestSharedWalletAdminBindAndOwnerManagement(t *testing.T) {
+	db := setupWalletTestDB(t)
+	owner := createWalletTestUser(t, db, "w-owner", 1000)
+	member := createWalletTestUser(t, db, "w-member", 200)
+	stranger := createWalletTestUser(t, db, "w-stranger", 0)
+	const admin = 9999
+
+	resp := performWalletRequest(t, AdminBindUserWallet, http.MethodPost, "/api/user/x/wallet",
+		fmt.Sprintf(`{"owner_username":"%s","total_limit":-1,"period_type":"day","period_limit":100}`, owner.Username),
+		admin, common.RoleRootUser, idParam(member.Id))
+	require.Equal(t, true, resp["success"], resp["message"])
+	assert.Equal(t, 1200, walletUserQuota(t, db, owner.Id))
+	assert.Equal(t, 0, walletUserQuota(t, db, member.Id))
+
+	// 成员的个人信息显示共享钱包余额与自己的额度
+	memberRow, err := model.GetUserById(member.Id, true)
+	require.NoError(t, err)
+	self := buildSelfUserData(memberRow)
+	assert.Equal(t, 1200, self["quota"])
+	shared, ok := self["shared_wallet"].(*model.WalletMemberView)
+	require.True(t, ok)
+	assert.Equal(t, owner.Username, shared.OwnerUsername)
+	assert.EqualValues(t, 100, shared.PeriodLimit)
+	ownerRow, err := model.GetUserById(owner.Id, true)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, buildSelfUserData(ownerRow)["wallet_member_count"])
+
+	// 后台不能直接调整成员余额
+	resp = performWalletRequest(t, ManageUser, http.MethodPost, "/api/user/manage",
+		fmt.Sprintf(`{"id":%d,"action":"add_quota","mode":"add","value":10}`, member.Id), admin, common.RoleRootUser, nil)
+	assert.Equal(t, false, resp["success"])
+	assert.Equal(t, 0, walletUserQuota(t, db, member.Id))
+
+	// 主账号查看并调整成员额度
+	resp = performWalletRequest(t, GetWalletMembers, http.MethodGet, "/api/user/wallet-members", "", owner.Id, common.RoleCommonUser, nil)
+	require.Equal(t, true, resp["success"])
+	items := resp["data"].([]any)
+	require.Len(t, items, 1)
+	assert.Equal(t, member.Username, items[0].(map[string]any)["username"])
+
+	memberParam := gin.Params{{Key: "member_id", Value: fmt.Sprint(member.Id)}}
+	resp = performWalletRequest(t, UpdateWalletMemberLimitsSelf, http.MethodPut, "/api/user/wallet-members/x",
+		`{"total_limit":5000,"period_type":"month","period_limit":300}`, owner.Id, common.RoleCommonUser, memberParam)
+	require.Equal(t, true, resp["success"], resp["message"])
+
+	// 别人的成员改不了，也看不到
+	resp = performWalletRequest(t, UpdateWalletMemberLimitsSelf, http.MethodPut, "/api/user/wallet-members/x",
+		`{"total_limit":1,"period_type":"","period_limit":-1}`, stranger.Id, common.RoleCommonUser, memberParam)
+	assert.Equal(t, false, resp["success"])
+	resp = performWalletRequest(t, GetWalletMembers, http.MethodGet, "/api/user/wallet-members", "", stranger.Id, common.RoleCommonUser, nil)
+	assert.Empty(t, resp["data"])
+
+	var row model.WalletMember
+	require.NoError(t, db.First(&row, "user_id = ?", member.Id).Error)
+	assert.EqualValues(t, 5000, row.TotalLimit)
+	assert.Equal(t, model.WalletPeriodMonth, row.PeriodType)
+
+	// 解绑
+	resp = performWalletRequest(t, AdminUnbindUserWallet, http.MethodDelete, "/api/user/x/wallet", "", admin, common.RoleRootUser, idParam(member.Id))
+	require.Equal(t, true, resp["success"], resp["message"])
+	assert.Equal(t, member.Id, model.WalletUserId(member.Id))
+}
+
+func TestSharedWalletAdminBindRejectsChains(t *testing.T) {
+	db := setupWalletTestDB(t)
+	owner := createWalletTestUser(t, db, "c-owner", 0)
+	member := createWalletTestUser(t, db, "c-member", 0)
+	other := createWalletTestUser(t, db, "c-other", 0)
+	require.NoError(t, model.BindWalletMember(member.Id, owner.Id, model.WalletMemberLimits{TotalLimit: -1, PeriodLimit: -1}))
+
+	resp := performWalletRequest(t, AdminBindUserWallet, http.MethodPost, "/api/user/x/wallet",
+		fmt.Sprintf(`{"owner_id":%d,"total_limit":-1,"period_type":"","period_limit":-1}`, member.Id), 9999, common.RoleRootUser, idParam(other.Id))
+	assert.Equal(t, false, resp["success"])
+	resp = performWalletRequest(t, AdminBindUserWallet, http.MethodPost, "/api/user/x/wallet",
+		fmt.Sprintf(`{"owner_id":%d,"total_limit":-1,"period_type":"","period_limit":-1}`, other.Id), 9999, common.RoleRootUser, idParam(owner.Id))
+	assert.Equal(t, false, resp["success"])
+}
+
+// 成员上限的原子 SQL（CASE 表达式、周期滚动）需要在三种数据库上验证：
+// TEST_MANAGE_USER_DIALECT=mysql|postgres 加对应 DSN 运行本用例。
+func TestSharedWalletLimitAccountingOnDatabase(t *testing.T) {
+	db := setupWalletTestDB(t)
+	owner := createWalletTestUser(t, db, "l-owner", 1000)
+	member := createWalletTestUser(t, db, "l-member", 0)
+	require.NoError(t, model.BindWalletMember(member.Id, owner.Id, model.WalletMemberLimits{TotalLimit: 150, PeriodType: model.WalletPeriodDay, PeriodLimit: 100}))
+
+	reserved, err := model.ReserveWalletQuota(member.Id, 60)
+	require.NoError(t, err)
+	require.True(t, reserved)
+	reserved, err = model.ReserveWalletQuota(member.Id, 50)
+	assert.False(t, reserved)
+	var limitErr *model.WalletLimitError
+	require.ErrorAs(t, err, &limitErr)
+	assert.Equal(t, model.WalletLimitDay, limitErr.Kind)
+
+	// 模拟跨日：把本期起点挪到昨天，下一次预扣应清零本期用量
+	yesterday := time.Now().Add(-48 * time.Hour).Unix()
+	require.NoError(t, db.Model(&model.WalletMember{}).Where("user_id = ?", member.Id).Update("period_start", yesterday).Error)
+	reserved, err = model.ReserveWalletQuota(member.Id, 80)
+	require.NoError(t, err)
+	require.True(t, reserved)
+
+	var row model.WalletMember
+	require.NoError(t, db.First(&row, "user_id = ?", member.Id).Error)
+	assert.EqualValues(t, 80, row.PeriodUsed)
+	assert.EqualValues(t, 140, row.TotalUsed)
+	assert.Greater(t, row.PeriodStart, yesterday)
+
+	// 累计上限 150：再预扣 20 被累计上限挡住
+	reserved, err = model.ReserveWalletQuota(member.Id, 20)
+	assert.False(t, reserved)
+	require.ErrorAs(t, err, &limitErr)
+	assert.Equal(t, model.WalletLimitTotal, limitErr.Kind)
+
+	// 结算补扣无条件，退款不低于 0
+	require.NoError(t, model.ChargeWalletQuota(member.Id, 0, 30))
+	require.NoError(t, model.ChargeWalletQuota(member.Id, 0, -500))
+	require.NoError(t, db.First(&row, "user_id = ?", member.Id).Error)
+	assert.EqualValues(t, 0, row.PeriodUsed)
+	assert.EqualValues(t, 0, row.TotalUsed)
+	assert.Equal(t, 1000-140-30+500, walletUserQuota(t, db, owner.Id))
+}
+
+func TestSharedWalletUsageSummaryEndpoint(t *testing.T) {
+	db := setupWalletTestDB(t)
+	owner := createWalletTestUser(t, db, "s-owner", 0)
+	member := createWalletTestUser(t, db, "s-member", 0)
+	stranger := createWalletTestUser(t, db, "s-stranger", 0)
+	require.NoError(t, model.BindWalletMember(member.Id, owner.Id, model.WalletMemberLimits{TotalLimit: -1, PeriodLimit: -1}))
+
+	hour := time.Now().Truncate(time.Hour).Unix()
+	require.NoError(t, db.Create(&[]model.QuotaData{
+		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: hour, Count: 3, Quota: 300, TokenUsed: 30, TokenID: 7, ChannelID: 9},
+		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: hour - 30*86400, Count: 1, Quota: 100},
+	}).Error)
+
+	target := fmt.Sprintf("/api/user/wallet-members/usage?start=%d&end=%d&granularity=day", hour-86400, hour+3600)
+	resp := performWalletRequest(t, GetWalletMemberUsage, http.MethodGet, target, "", owner.Id, common.RoleCommonUser, nil)
+	require.Equal(t, true, resp["success"], resp["message"])
+	items := resp["data"].([]any)
+	require.Len(t, items, 1, "only data after binding and within range")
+	item := items[0].(map[string]any)
+	assert.EqualValues(t, 300, item["quota"])
+	assert.EqualValues(t, 3, item["requests"])
+	assert.NotContains(t, item, "token_id")
+	assert.NotContains(t, item, "channel_id")
+
+	resp = performWalletRequest(t, GetWalletMemberUsage, http.MethodGet, target+fmt.Sprintf("&member_id=%d", member.Id), "", stranger.Id, common.RoleCommonUser, nil)
+	assert.Empty(t, resp["data"])
+
+	resp = performWalletRequest(t, GetWalletMemberUsage, http.MethodGet,
+		fmt.Sprintf("/api/user/wallet-members/usage?start=%d&end=%d", hour-400*86400, hour), "", owner.Id, common.RoleCommonUser, nil)
+	assert.Equal(t, false, resp["success"], "range longer than 366 days is rejected")
+}

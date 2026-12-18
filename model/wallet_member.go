@@ -554,7 +554,8 @@ func GetWalletMemberUsageSummary(ownerId int, memberId int, start int64, end int
 	}
 	sums := map[key]*WalletUsageSummaryItem{}
 	for _, m := range members {
-		from := max(start, m.CreatedAt)
+		// quota_data 按小时起点记账，绑定当小时的数据从该小时起点算起。
+		from := max(start, m.CreatedAt-m.CreatedAt%3600)
 		if from >= end {
 			continue
 		}
