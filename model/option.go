@@ -140,7 +140,6 @@ func InitOptionMap() {
 	common.OptionMap["AlipayAppID"] = setting.AlipayAppID
 	common.OptionMap["AlipayAppPrivateKey"] = setting.AlipayAppPrivateKey
 	common.OptionMap["AlipayPublicKey"] = setting.AlipayPublicKey
-	common.OptionMap["AlipaySandbox"] = strconv.FormatBool(setting.AlipaySandbox)
 	common.OptionMap["AssetDefaultQuotaMB"] = strconv.Itoa(setting.AssetDefaultQuotaMB)
 	common.OptionMap["AssetRetentionDays"] = strconv.Itoa(setting.AssetRetentionDays)
 	common.OptionMap["AssetDownloadProxyEnabled"] = strconv.FormatBool(setting.AssetDownloadProxyEnabled)
@@ -635,8 +634,6 @@ func updateOptionMap(key string, value string) (err error) {
 		setting.AlipayAppPrivateKey = value
 	case "AlipayPublicKey":
 		setting.AlipayPublicKey = value
-	case "AlipaySandbox":
-		setting.AlipaySandbox = value == "true"
 	case "AssetDefaultQuotaMB":
 		setting.AssetDefaultQuotaMB, _ = strconv.Atoi(value)
 	case "AssetRetentionDays":

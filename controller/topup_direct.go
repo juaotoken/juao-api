@@ -67,15 +67,11 @@ func newAlipayClient() (*directpay.AlipayClient, error) {
 	if !setting.AlipayConfigured() {
 		return nil, errors.New("支付宝未配置")
 	}
-	gateway := directPayAlipayGateway
-	if gateway == "" && setting.AlipaySandbox {
-		gateway = directpay.AlipaySandboxGateway
-	}
 	return directpay.NewAlipayClient(directpay.AlipayConfig{
 		AppID:           setting.AlipayAppID,
 		PrivateKey:      setting.AlipayAppPrivateKey,
 		AlipayPublicKey: setting.AlipayPublicKey,
-		Gateway:         gateway,
+		Gateway:         directPayAlipayGateway,
 	})
 }
 
@@ -617,27 +613,36 @@ func AlipayNotify(c *gin.Context) {
 	c.String(http.StatusOK, "success")
 }
 
-// CheckDirectPayConfig validates the saved credentials (key formats, lengths)
-// without calling the providers, so operators get immediate feedback.
+// CheckDirectPayConfig reports, per channel, whether its switch is on, which
+// settings are still empty, whether the saved keys parse, and whether the
+// channel is actually in effect (otherwise 微信 / 支付宝 go through epay).
+// It does not call the providers.
 func CheckDirectPayConfig(c *gin.Context) {
-	result := gin.H{}
-	report := func(name string, configured bool, check func() error) {
-		if !configured {
-			result[name] = gin.H{"ok": false, "message": "未填写完整"}
-			return
+	compliance := isPaymentComplianceConfirmed()
+	report := func(enabled bool, missing []string, check func() error) gin.H {
+		entry := gin.H{"enabled": enabled, "missing": missing, "ok": false, "effective": false}
+		switch {
+		case len(missing) > 0:
+			entry["message"] = "未填写完整"
+		default:
+			if err := check(); err != nil {
+				entry["message"] = err.Error()
+			} else {
+				entry["ok"] = true
+				entry["message"] = "配置格式正确"
+			}
 		}
-		if err := check(); err != nil {
-			result[name] = gin.H{"ok": false, "message": err.Error()}
-			return
-		}
-		result[name] = gin.H{"ok": true, "message": "配置格式正确"}
+		entry["effective"] = compliance && enabled && entry["ok"] == true
+		return entry
 	}
-	report("wechat", setting.WeChatPayConfigured(), func() error { _, err := newWeChatPayClient(); return err })
-	report("alipay", setting.AlipayConfigured(), func() error { _, err := newAlipayClient(); return err })
 	callback := strings.TrimRight(service.GetCallbackAddress(), "/")
-	result["notify_urls"] = gin.H{
-		"wechat": callback + "/api/payment/wxpay/notify",
-		"alipay": callback + "/api/payment/alipay/notify",
-	}
-	common.ApiSuccess(c, result)
+	common.ApiSuccess(c, gin.H{
+		"wechat":                       report(setting.WeChatPayEnabled, setting.WeChatPayMissingFields(), func() error { _, err := newWeChatPayClient(); return err }),
+		"alipay":                       report(setting.AlipayEnabled, setting.AlipayMissingFields(), func() error { _, err := newAlipayClient(); return err }),
+		"payment_compliance_confirmed": compliance,
+		"notify_urls": gin.H{
+			"wechat": callback + "/api/payment/wxpay/notify",
+			"alipay": callback + "/api/payment/alipay/notify",
+		},
+	})
 }

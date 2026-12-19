@@ -18,7 +18,6 @@ import (
 
 const (
 	AlipayProductionGateway = "https://openapi.alipay.com/gateway.do"
-	AlipaySandboxGateway    = "https://openapi-sandbox.dl.alipaydev.com/gateway.do"
 	alipayMaxResponseBytes  = 1 << 20
 )
 
@@ -30,7 +29,7 @@ type AlipayConfig struct {
 	AppID           string
 	PrivateKey      string // 应用私钥
 	AlipayPublicKey string // 支付宝公钥（不是应用公钥）
-	Gateway         string // 默认正式环境；沙箱用 AlipaySandboxGateway
+	Gateway         string // 默认正式环境；测试时替换为模拟服务器
 	HTTPClient      *http.Client
 }
 

@@ -24,26 +24,51 @@ var (
 	AlipayAppID         string
 	AlipayAppPrivateKey string
 	AlipayPublicKey     string
-	AlipaySandbox       bool
 )
 
 // DirectPayOrderMinutes 是直连支付订单的有效期（分钟）。
 const DirectPayOrderMinutes = 15
 
-// WeChatPayConfigured reports whether every WeChat Pay credential is present.
-func WeChatPayConfigured() bool {
-	return strings.TrimSpace(WeChatPayMchID) != "" &&
-		strings.TrimSpace(WeChatPayAppID) != "" &&
-		strings.TrimSpace(WeChatPayCertSerialNo) != "" &&
-		strings.TrimSpace(WeChatPayMerchantPrivateKey) != "" &&
-		strings.TrimSpace(WeChatPayPublicKeyID) != "" &&
-		strings.TrimSpace(WeChatPayPublicKey) != "" &&
-		strings.TrimSpace(WeChatPayAPIv3Key) != ""
+type labeledValue struct {
+	label string
+	value string
 }
 
-// AlipayConfigured reports whether every Alipay credential is present.
-func AlipayConfigured() bool {
-	return strings.TrimSpace(AlipayAppID) != "" &&
-		strings.TrimSpace(AlipayAppPrivateKey) != "" &&
-		strings.TrimSpace(AlipayPublicKey) != ""
+func missingLabels(fields []labeledValue) []string {
+	missing := []string{}
+	for _, f := range fields {
+		if strings.TrimSpace(f.value) == "" {
+			missing = append(missing, f.label)
+		}
+	}
+	return missing
 }
+
+// WeChatPayMissingFields lists the WeChat Pay settings that are still empty,
+// using the labels shown on the settings page.
+func WeChatPayMissingFields() []string {
+	return missingLabels([]labeledValue{
+		{"商户号", WeChatPayMchID},
+		{"AppID", WeChatPayAppID},
+		{"商户 API 证书序列号", WeChatPayCertSerialNo},
+		{"商户 API 证书私钥", WeChatPayMerchantPrivateKey},
+		{"微信支付公钥 ID", WeChatPayPublicKeyID},
+		{"微信支付公钥", WeChatPayPublicKey},
+		{"APIv3 密钥", WeChatPayAPIv3Key},
+	})
+}
+
+// AlipayMissingFields lists the Alipay settings that are still empty.
+func AlipayMissingFields() []string {
+	return missingLabels([]labeledValue{
+		{"应用 AppID", AlipayAppID},
+		{"应用私钥", AlipayAppPrivateKey},
+		{"支付宝公钥", AlipayPublicKey},
+	})
+}
+
+// WeChatPayConfigured reports whether every WeChat Pay credential is present.
+func WeChatPayConfigured() bool { return len(WeChatPayMissingFields()) == 0 }
+
+// AlipayConfigured reports whether every Alipay credential is present.
+func AlipayConfigured() bool { return len(AlipayMissingFields()) == 0 }

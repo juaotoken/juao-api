@@ -456,3 +456,45 @@ func TestDirectPaySwitchesAreOffByDefault(t *testing.T) {
 	resp = directCall(t, RequestWeChatDirectPay, http.MethodPost, "/pay", `{"amount":2}`, 1, nil)
 	assert.Contains(t, resp.Body.String(), "未启用")
 }
+
+func TestCheckDirectPayConfigReportsStatusAndMissingFields(t *testing.T) {
+	setupDirectPayEnv(t)
+	type channel struct {
+		OK        bool     `json:"ok"`
+		Enabled   bool     `json:"enabled"`
+		Effective bool     `json:"effective"`
+		Missing   []string `json:"missing"`
+	}
+	read := func() (channel, channel) {
+		resp := directCall(t, CheckDirectPayConfig, http.MethodGet, "/api/option/direct-pay/check", "", 1, nil)
+		var out struct {
+			Data struct {
+				WeChat channel `json:"wechat"`
+				Alipay channel `json:"alipay"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(resp.Body.Bytes(), &out), resp.Body.String())
+		return out.Data.WeChat, out.Data.Alipay
+	}
+
+	wechat, alipay := read()
+	assert.True(t, wechat.Effective)
+	assert.Empty(t, wechat.Missing)
+	assert.True(t, alipay.Effective)
+
+	// 开关开着但缺字段：不生效，并列出缺少的字段
+	setting.WeChatPayMerchantPrivateKey, setting.WeChatPayAPIv3Key = "", ""
+	setting.AlipayAppID = ""
+	wechat, alipay = read()
+	assert.True(t, wechat.Enabled)
+	assert.False(t, wechat.Effective)
+	assert.Equal(t, []string{"商户 API 证书私钥", "APIv3 密钥"}, wechat.Missing)
+	assert.False(t, alipay.Effective)
+	assert.Equal(t, []string{"应用 AppID"}, alipay.Missing)
+
+	// 开关关闭：不生效（走易支付）
+	setting.AlipayEnabled = false
+	_, alipay = read()
+	assert.False(t, alipay.Enabled)
+	assert.False(t, alipay.Effective)
+}
