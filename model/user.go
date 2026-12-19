@@ -103,7 +103,8 @@ type User struct {
 	AffQuota             int                        `json:"aff_quota" gorm:"type:int;default:0;column:aff_quota"`           // 邀请剩余额度
 	AffHistoryQuota      int                        `json:"aff_history_quota" gorm:"type:int;default:0;column:aff_history"` // 邀请历史额度
 	InviterId            int                        `json:"inviter_id" gorm:"type:int;column:inviter_id;index"`
-	WalletUserId         int                        `json:"wallet_user_id" gorm:"type:int;default:0;column:wallet_user_id;index"` // 共享钱包主账号，0 = 用自己的钱包
+	WalletUserId         int                        `json:"wallet_user_id" gorm:"type:int;default:0;column:wallet_user_id;index"`      // 共享钱包主账号，0 = 用自己的钱包
+	CompanyName          string                     `json:"company_name" gorm:"type:varchar(64);default:'';column:company_name;index"` // 付费主账号代表的公司名称（成员不设，继承主账号）
 	DeletedAt            gorm.DeletedAt             `gorm:"index"`
 	LinuxDOId            string                     `json:"linux_do_id" gorm:"column:linux_do_id;index"`
 	Setting              string                     `json:"setting" gorm:"type:text;column:setting"`
@@ -454,7 +455,7 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 
 // SearchUsers filters users for the admin list. group and remark are substring
 // matches; LIKE wildcards in them are matched literally.
-func SearchUsers(keyword string, group string, remark string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
+func SearchUsers(keyword string, group string, remark string, company string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
 	var users []*User
 	var total int64
 	var err error
@@ -492,6 +493,12 @@ func SearchUsers(keyword string, group string, remark string, role *int, status 
 	}
 	if remark = strings.TrimSpace(remark); remark != "" {
 		query = query.Where("remark LIKE ? ESCAPE '!'", "%"+likeEscaper.Replace(remark)+"%")
+	}
+	// 公司名称：匹配付费主账号本身，以及共享其钱包的成员
+	if company = strings.TrimSpace(company); company != "" {
+		pattern := "%" + likeEscaper.Replace(company) + "%"
+		owners := tx.Model(&User{}).Select("id").Where("company_name LIKE ? ESCAPE '!'", pattern)
+		query = query.Where("(company_name LIKE ? ESCAPE '!' OR wallet_user_id IN (?))", pattern, owners)
 	}
 	if role != nil {
 		query = query.Where("role = ?", *role)
@@ -556,7 +563,7 @@ func GetSelfUserById(id int) (*User, error) {
 		"github_id", "discord_id", "oidc_id", "wechat_id", "telegram_id",
 		"group", "quota", "used_quota", "request_count", "aff_code", "aff_count",
 		"aff_quota", "aff_history", "inviter_id", "linux_do_id", "setting",
-		"stripe_customer", "auth_version", "wallet_user_id",
+		"stripe_customer", "auth_version", "wallet_user_id", "company_name",
 		"CASE WHEN password <> '' THEN 1 ELSE 0 END AS has_password",
 	}).First(&profile, "id = ?", id).Error
 	profile.User.HasPassword = profile.HasPassword

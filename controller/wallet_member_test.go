@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -216,4 +217,62 @@ func TestSharedWalletUsageSummaryEndpoint(t *testing.T) {
 	resp = performWalletRequest(t, GetWalletMemberUsage, http.MethodGet,
 		fmt.Sprintf("/api/user/wallet-members/usage?start=%d&end=%d", hour-400*86400, hour), "", owner.Id, common.RoleCommonUser, nil)
 	assert.Equal(t, false, resp["success"], "range longer than 366 days is rejected")
+}
+
+func TestSharedWalletMembersCannotPay(t *testing.T) {
+	db := setupWalletTestDB(t)
+	owner := createWalletTestUser(t, db, "p-owner", 0)
+	member := createWalletTestUser(t, db, "p-member", 0)
+	require.NoError(t, model.BindWalletMember(member.Id, owner.Id, model.WalletMemberLimits{TotalLimit: -1, PeriodLimit: -1}))
+
+	gin.SetMode(gin.TestMode)
+	run := func(userId int) (int, map[string]any) {
+		recorder := httptest.NewRecorder()
+		_, engine := gin.CreateTestContext(recorder)
+		engine.POST("/pay", func(c *gin.Context) { c.Set("id", userId) }, middleware.RejectSharedWalletMember(),
+			func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"success": true, "reached": true}) })
+		engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/pay", nil))
+		var resp map[string]any
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &resp))
+		return recorder.Code, resp
+	}
+
+	code, resp := run(member.Id)
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, false, resp["success"])
+	assert.Nil(t, resp["reached"], "payment handler must not run for a member")
+	assert.Contains(t, resp["message"], owner.Username)
+
+	_, resp = run(owner.Id)
+	assert.Equal(t, true, resp["reached"], "the primary account pays normally")
+}
+
+func TestSharedWalletCompanyNameAndSearch(t *testing.T) {
+	db := setupWalletTestDB(t)
+	owner := createWalletTestUser(t, db, "co-owner", 0)
+	member := createWalletTestUser(t, db, "co-member", 0)
+	createWalletTestUser(t, db, "co-other", 0)
+	require.NoError(t, model.BindWalletMember(member.Id, owner.Id, model.WalletMemberLimits{TotalLimit: -1, PeriodLimit: -1}))
+
+	resp := performWalletRequest(t, AdminSetUserCompany, http.MethodPut, "/api/user/x/company", `{"company_name":"钜敖_100%"}`, 9999, common.RoleRootUser, idParam(owner.Id))
+	require.Equal(t, true, resp["success"], resp["message"])
+	resp = performWalletRequest(t, AdminSetUserCompany, http.MethodPut, "/api/user/x/company", `{"company_name":"x"}`, 9999, common.RoleRootUser, idParam(member.Id))
+	assert.Equal(t, false, resp["success"], "members inherit the owner's company")
+
+	resp = performWalletRequest(t, AdminGetUserWallet, http.MethodGet, "/api/user/x/wallet", "", 9999, common.RoleRootUser, idParam(owner.Id))
+	assert.Equal(t, "钜敖_100%", resp["data"].(map[string]any)["company_name"])
+
+	// 公司名称模糊搜索：主账号与成员都能找到；% 和 _ 按字面匹配
+	users, total, err := model.SearchUsers("", "", "", "_100%", nil, nil, 0, 20, model.NewUserSortOptions("id", "asc"))
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, total)
+	assert.ElementsMatch(t, []int{owner.Id, member.Id}, []int{users[0].Id, users[1].Id})
+	_, total, err = model.SearchUsers("", "", "", "100x", nil, nil, 0, 20, model.NewUserSortOptions("id", "asc"))
+	require.NoError(t, err)
+	assert.Zero(t, total)
+
+	memberRow, err := model.GetSelfUserById(member.Id)
+	require.NoError(t, err)
+	shared := buildSelfUserData(memberRow)["shared_wallet"].(*model.WalletMemberView)
+	assert.Equal(t, "钜敖_100%", shared.OwnerCompany)
 }

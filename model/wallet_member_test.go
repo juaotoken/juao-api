@@ -380,3 +380,75 @@ func TestMemberRewardsAndBalanceSpendUseSharedWallet(t *testing.T) {
 	assert.ErrorIs(t, PurchaseSubscriptionWithBalance(member.Id, plan.Id), ErrWalletMemberBalancePurchase)
 	assert.Equal(t, 1050+transfer, getUserQuotaFromDB(t, owner.Id))
 }
+
+func TestWalletUsageSummaryIncludesOwnerSelf(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	bindTime := time.Date(2026, 12, 10, 12, 0, 0, 0, walletLocation)
+	setWalletTestNow(t, bindTime)
+	owner, member := bindTestMember(t, 0, 0, unlimitedWalletLimits())
+
+	require.NoError(t, DB.Create(&[]QuotaData{
+		// 主账号本人的消费不受绑定时间限制
+		{UserID: owner.Id, Username: owner.Username, ModelName: "m1", CreatedAt: bindTime.Add(-48 * time.Hour).Unix(), Count: 4, Quota: 400, TokenUsed: 40},
+		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: bindTime.Add(time.Hour).Unix(), Count: 1, Quota: 100, TokenUsed: 10},
+	}).Error)
+
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, walletLocation).Unix()
+	end := time.Date(2026, 12, 31, 0, 0, 0, 0, walletLocation).Unix()
+	items, err := GetWalletMemberUsageSummary(owner.Id, 0, start, end, WalletPeriodMonth)
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	byUser := map[int]WalletUsageSummaryItem{}
+	for _, item := range items {
+		byUser[item.UserId] = item
+	}
+	assert.True(t, byUser[owner.Id].IsOwner)
+	assert.EqualValues(t, 400, byUser[owner.Id].Quota)
+	assert.False(t, byUser[member.Id].IsOwner)
+	assert.EqualValues(t, 100, byUser[member.Id].Quota)
+
+	// 只看主账号本人
+	items, err = GetWalletMemberUsageSummary(owner.Id, owner.Id, start, end, WalletPeriodMonth)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	assert.Equal(t, owner.Id, items[0].UserId)
+}
+
+func TestWalletCompanyNameRulesAndSearch(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	owner, member := bindTestMember(t, 0, 0, unlimitedWalletLimits())
+	other := createReserveTestUser(t, 0)
+
+	require.NoError(t, SetWalletCompanyName(owner.Id, "  Acme 钜敖科技  "))
+	var row User
+	require.NoError(t, DB.Select("company_name").First(&row, owner.Id).Error)
+	assert.Equal(t, "Acme 钜敖科技", row.CompanyName)
+
+	assert.ErrorIs(t, SetWalletCompanyName(member.Id, "x"), ErrWalletCompanyInvalid, "members inherit the owner's company")
+	assert.ErrorIs(t, SetWalletCompanyName(owner.Id, string(make([]rune, 65))), ErrWalletCompanyInvalid)
+
+	// 有公司名称的账号不能被绑定为成员
+	require.NoError(t, SetWalletCompanyName(other.Id, "Other Co"))
+	assert.ErrorIs(t, BindWalletMember(other.Id, owner.Id, unlimitedWalletLimits()), ErrWalletBindInvalid)
+
+	// 按公司名称搜索：找到主账号和它的成员
+	users, total, err := SearchUsers("", "", "", "钜敖", nil, nil, 0, 20, NewUserSortOptions("id", "asc"))
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, total)
+	ids := []int{users[0].Id, users[1].Id}
+	assert.ElementsMatch(t, []int{owner.Id, member.Id}, ids)
+
+	view, err := GetWalletMember(member.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "Acme 钜敖科技", view.OwnerCompany)
+
+	// 清空公司名称
+	require.NoError(t, SetWalletCompanyName(owner.Id, ""))
+	_, total, err = SearchUsers("", "", "", "钜敖", nil, nil, 0, 20, NewUserSortOptions("id", "asc"))
+	require.NoError(t, err)
+	assert.Zero(t, total)
+}

@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
@@ -33,7 +35,11 @@ var (
 	ErrWalletMemberNotFound = errors.New("shared wallet member not found")
 	// ErrWalletMemberBalancePurchase 成员不能用共享钱包余额购买个人订阅（订阅不共享）。
 	ErrWalletMemberBalancePurchase = errors.New("共享钱包成员不能使用余额购买套餐，请使用在线支付")
+	// ErrWalletCompanyInvalid 公司名称只能设在非成员账号上，且不超过 64 个字符。
+	ErrWalletCompanyInvalid = errors.New("公司名称只能设置在非成员账号上，且不超过 64 个字符")
 )
+
+const walletCompanyMaxRunes = 64
 
 // walletLocation 是周期切分所用的时区（北京时间，无夏令时）。
 var walletLocation = time.FixedZone("CST", 8*3600)
@@ -267,7 +273,7 @@ func BindWalletMember(memberId int, ownerId int, limits WalletMemberLimits) erro
 	var ownerName, memberName string
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var users []User
-		if err := lockForUpdate(tx).Select("id", "username", "quota", "wallet_user_id").
+		if err := lockForUpdate(tx).Select("id", "username", "quota", "wallet_user_id", "company_name").
 			Where("id IN ?", []int{memberId, ownerId}).Find(&users).Error; err != nil {
 			return err
 		}
@@ -283,6 +289,10 @@ func BindWalletMember(memberId int, ownerId int, limits WalletMemberLimits) erro
 			}
 		}
 		if member.WalletUserId != 0 || owner.WalletUserId != 0 {
+			return ErrWalletBindInvalid
+		}
+		if strings.TrimSpace(member.CompanyName) != "" {
+			// 设了公司名称的账号代表一家公司，不能再作为别人的成员
 			return ErrWalletBindInvalid
 		}
 		var count int64
@@ -441,6 +451,7 @@ type WalletMemberView struct {
 	Username        string `json:"username"`
 	DisplayName     string `json:"display_name"`
 	OwnerUsername   string `json:"owner_username"`
+	OwnerCompany    string `json:"owner_company"`
 	PeriodRemaining int64  `json:"period_remaining"` // -1 不限
 	TotalRemaining  int64  `json:"total_remaining"`  // -1 不限
 }
@@ -476,7 +487,7 @@ func ListWalletMembers(ownerId int) ([]WalletMemberView, error) {
 	names := map[int]User{}
 	if len(ids) > 0 {
 		var users []User
-		if err := DB.Select("id", "username", "display_name").Where("id IN ?", ids).Find(&users).Error; err != nil {
+		if err := DB.Select("id", "username", "display_name", "company_name").Where("id IN ?", ids).Find(&users).Error; err != nil {
 			return nil, err
 		}
 		for _, u := range users {
@@ -490,6 +501,7 @@ func ListWalletMembers(ownerId int) ([]WalletMemberView, error) {
 		view.Username = names[m.UserId].Username
 		view.DisplayName = names[m.UserId].DisplayName
 		view.OwnerUsername = names[m.OwnerId].Username
+		view.OwnerCompany = names[m.OwnerId].CompanyName
 		views = append(views, view)
 	}
 	return views, nil
@@ -506,8 +518,36 @@ func GetWalletMember(memberId int) (*WalletMemberView, error) {
 		return nil, err
 	}
 	view := newWalletMemberView(m, walletNow())
-	view.OwnerUsername, _ = GetUsernameById(m.OwnerId, false)
+	var owner User
+	if err := DB.Select("username", "company_name").First(&owner, m.OwnerId).Error; err == nil {
+		view.OwnerUsername = owner.Username
+		view.OwnerCompany = owner.CompanyName
+	}
 	return &view, nil
+}
+
+// SetWalletCompanyName 设置（或清空）付费主账号代表的公司名称（仅管理员调用）。
+// 成员不能单独设置，继承主账号的公司。
+func SetWalletCompanyName(userId int, name string) error {
+	name = strings.TrimSpace(name)
+	if utf8.RuneCountInString(name) > walletCompanyMaxRunes {
+		return ErrWalletCompanyInvalid
+	}
+	result := DB.Model(&User{}).Where("id = ? AND wallet_user_id = 0", userId).Update("company_name", name)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		var count int64
+		if err := DB.Model(&User{}).Where("id = ?", userId).Count(&count).Error; err != nil {
+			return err
+		}
+		if count == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return ErrWalletCompanyInvalid
+	}
+	return nil
 }
 
 // CountWalletMembers 返回主账号名下的成员数。
@@ -533,7 +573,8 @@ type WalletUsageSummaryItem struct {
 	UserId    int    `json:"user_id"`
 	Username  string `json:"username"`
 	ModelName string `json:"model_name"`
-	Bucket    string `json:"bucket"` // 2026-12-18 或 2026-12
+	Bucket    string `json:"bucket"`   // 2026-12-18 或 2026-12
+	IsOwner   bool   `json:"is_owner"` // 主账号本人的消费
 	Requests  int64  `json:"requests"`
 	Tokens    int64  `json:"tokens"`
 	Quota     int64  `json:"quota"`
@@ -541,9 +582,17 @@ type WalletUsageSummaryItem struct {
 
 // GetWalletMemberUsageSummary 按成员、日或月、模型汇总 quota_data，只统计绑定之后的数据。
 func GetWalletMemberUsageSummary(ownerId int, memberId int, start int64, end int64, granularity string) ([]WalletUsageSummaryItem, error) {
-	members, err := walletMembersOf(ownerId, memberId)
-	if err != nil || len(members) == 0 {
-		return []WalletUsageSummaryItem{}, err
+	members := []WalletMember{}
+	if memberId <= 0 || memberId == ownerId {
+		// 主账号本人：不受绑定时间限制，CreatedAt 置 0
+		members = append(members, WalletMember{UserId: ownerId, OwnerId: ownerId})
+	}
+	if memberId != ownerId {
+		others, err := walletMembersOf(ownerId, memberId)
+		if err != nil {
+			return nil, err
+		}
+		members = append(members, others...)
 	}
 	layout := "2006-01-02"
 	if granularity == WalletPeriodMonth {
@@ -579,7 +628,7 @@ func GetWalletMemberUsageSummary(ownerId int, memberId int, start int64, end int
 			k := key{m.UserId, r.ModelName, time.Unix(r.CreatedAt, 0).In(walletLocation).Format(layout)}
 			item := sums[k]
 			if item == nil {
-				item = &WalletUsageSummaryItem{UserId: m.UserId, Username: username, ModelName: r.ModelName, Bucket: k.bucket}
+				item = &WalletUsageSummaryItem{UserId: m.UserId, Username: username, ModelName: r.ModelName, Bucket: k.bucket, IsOwner: m.UserId == ownerId}
 				sums[k] = item
 			}
 			item.Requests += r.Count

@@ -59,7 +59,7 @@ func TestSearchUsersSortsBeforePagination(t *testing.T) {
 	truncateTables(t)
 	insertUsersForPaginationTest(t, 42)
 
-	users, total, err := SearchUsers("user", "", "", nil, nil, 20, 20, NewUserSortOptions("id", "asc"))
+	users, total, err := SearchUsers("user", "", "", "", nil, nil, 20, 20, NewUserSortOptions("id", "asc"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(42), total)
 	assert.Equal(t, []int{21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40}, collectUserIDs(users))
@@ -108,7 +108,7 @@ func TestSearchUsersFiltersGroupAndRemarkBySubstring(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			users, total, err := SearchUsers(tc.keyword, tc.group, tc.remark, nil, nil, 0, 20, NewUserSortOptions("id", "asc"))
+			users, total, err := SearchUsers(tc.keyword, tc.group, tc.remark, "", nil, nil, 0, 20, NewUserSortOptions("id", "asc"))
 			require.NoError(t, err)
 			assert.Equal(t, int64(len(tc.want)), total)
 			assert.Equal(t, tc.want, collectUserIDs(users))

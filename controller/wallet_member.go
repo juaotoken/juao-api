@@ -66,7 +66,28 @@ func AdminGetUserWallet(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"member": member, "member_count": count})
+	common.ApiSuccess(c, gin.H{"member": member, "member_count": count, "company_name": user.CompanyName})
+}
+
+// AdminSetUserCompany 设置（或清空）付费主账号代表的公司名称；成员不能设置。
+func AdminSetUserCompany(c *gin.Context) {
+	user, ok := walletTargetUser(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		CompanyName string `json:"company_name"`
+	}
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
+		common.ApiErrorMsg(c, "无效的参数")
+		return
+	}
+	if err := model.SetWalletCompanyName(user.Id, req.CompanyName); err != nil {
+		common.ApiErrorMsg(c, err.Error())
+		return
+	}
+	recordManageAuditFor(c, user.Id, "user.company_name", map[string]any{"user_id": user.Id, "company_name": strings.TrimSpace(req.CompanyName)})
+	common.ApiSuccess(c, nil)
 }
 
 // AdminBindUserWallet 把 :id 绑定为主账号的成员；成员原有余额转入主账号。
