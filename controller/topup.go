@@ -96,8 +96,16 @@ func GetTopUpInfo(c *gin.Context) {
 		}
 	}
 
+	directFlags := currentDirectPayFlags()
+	payMethods = appendDirectPayMethods(payMethods, directFlags)
+
 	data := gin.H{
-		"enable_online_topup":              isEpayTopUpEnabled(),
+		"enable_online_topup": isEpayTopUpEnabled(),
+		// 官方微信支付 / 支付宝直连：充值与套餐购买共用；关闭时走易支付
+		"enable_wechat_direct_pay":         directFlags.WeChat,
+		"enable_wechat_direct_h5":          directFlags.WeChatH5,
+		"enable_alipay_direct_pay":         directFlags.Alipay,
+		"enable_alipay_direct_wap":         directFlags.AlipayWap,
 		"enable_stripe_topup":              isStripeTopUpEnabled(),
 		"enable_creem_topup":               isCreemTopUpEnabled(),
 		"enable_waffo_topup":               enableWaffo,

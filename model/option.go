@@ -126,6 +126,21 @@ func InitOptionMap() {
 	common.OptionMap["WaffoPancakeReturnURL"] = setting.WaffoPancakeReturnURL
 	common.OptionMap["WaffoPancakeUnitPrice"] = strconv.FormatFloat(setting.WaffoPancakeUnitPrice, 'f', -1, 64)
 	common.OptionMap["WaffoPancakeMinTopUp"] = strconv.Itoa(setting.WaffoPancakeMinTopUp)
+	common.OptionMap["WeChatPayEnabled"] = strconv.FormatBool(setting.WeChatPayEnabled)
+	common.OptionMap["WeChatPayH5Enabled"] = strconv.FormatBool(setting.WeChatPayH5Enabled)
+	common.OptionMap["AlipayWapEnabled"] = strconv.FormatBool(setting.AlipayWapEnabled)
+	common.OptionMap["WeChatPayMchID"] = setting.WeChatPayMchID
+	common.OptionMap["WeChatPayAppID"] = setting.WeChatPayAppID
+	common.OptionMap["WeChatPayCertSerialNo"] = setting.WeChatPayCertSerialNo
+	common.OptionMap["WeChatPayMerchantPrivateKey"] = setting.WeChatPayMerchantPrivateKey
+	common.OptionMap["WeChatPayPublicKeyID"] = setting.WeChatPayPublicKeyID
+	common.OptionMap["WeChatPayPublicKey"] = setting.WeChatPayPublicKey
+	common.OptionMap["WeChatPayAPIv3Key"] = setting.WeChatPayAPIv3Key
+	common.OptionMap["AlipayEnabled"] = strconv.FormatBool(setting.AlipayEnabled)
+	common.OptionMap["AlipayAppID"] = setting.AlipayAppID
+	common.OptionMap["AlipayAppPrivateKey"] = setting.AlipayAppPrivateKey
+	common.OptionMap["AlipayPublicKey"] = setting.AlipayPublicKey
+	common.OptionMap["AlipaySandbox"] = strconv.FormatBool(setting.AlipaySandbox)
 	common.OptionMap["AssetDefaultQuotaMB"] = strconv.Itoa(setting.AssetDefaultQuotaMB)
 	common.OptionMap["AssetRetentionDays"] = strconv.Itoa(setting.AssetRetentionDays)
 	common.OptionMap["AssetDownloadProxyEnabled"] = strconv.FormatBool(setting.AssetDownloadProxyEnabled)
@@ -592,6 +607,36 @@ func updateOptionMap(key string, value string) (err error) {
 		setting.WaffoPancakeUnitPrice, _ = strconv.ParseFloat(value, 64)
 	case "WaffoPancakeMinTopUp":
 		setting.WaffoPancakeMinTopUp, _ = strconv.Atoi(value)
+	case "WeChatPayEnabled":
+		setting.WeChatPayEnabled = value == "true"
+	case "WeChatPayH5Enabled":
+		setting.WeChatPayH5Enabled = value == "true"
+	case "AlipayWapEnabled":
+		setting.AlipayWapEnabled = value == "true"
+	case "WeChatPayMchID":
+		setting.WeChatPayMchID = strings.TrimSpace(value)
+	case "WeChatPayAppID":
+		setting.WeChatPayAppID = strings.TrimSpace(value)
+	case "WeChatPayCertSerialNo":
+		setting.WeChatPayCertSerialNo = strings.TrimSpace(value)
+	case "WeChatPayMerchantPrivateKey":
+		setting.WeChatPayMerchantPrivateKey = value
+	case "WeChatPayPublicKeyID":
+		setting.WeChatPayPublicKeyID = strings.TrimSpace(value)
+	case "WeChatPayPublicKey":
+		setting.WeChatPayPublicKey = value
+	case "WeChatPayAPIv3Key":
+		setting.WeChatPayAPIv3Key = strings.TrimSpace(value)
+	case "AlipayEnabled":
+		setting.AlipayEnabled = value == "true"
+	case "AlipayAppID":
+		setting.AlipayAppID = strings.TrimSpace(value)
+	case "AlipayAppPrivateKey":
+		setting.AlipayAppPrivateKey = value
+	case "AlipayPublicKey":
+		setting.AlipayPublicKey = value
+	case "AlipaySandbox":
+		setting.AlipaySandbox = value == "true"
 	case "AssetDefaultQuotaMB":
 		setting.AssetDefaultQuotaMB, _ = strconv.Atoi(value)
 	case "AssetRetentionDays":

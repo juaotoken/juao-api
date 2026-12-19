@@ -353,3 +353,77 @@ func TestRechargeEpayEnforcesFinalWalletQuotaLimit(t *testing.T) {
 		})
 	}
 }
+
+// ---------------------------------------------------------------------------
+// 官方微信支付 / 支付宝直连
+// ---------------------------------------------------------------------------
+
+func TestRechargeDirectPayCreditsOnceAndChecksAmountAndProvider(t *testing.T) {
+	truncateTables(t)
+	oldQuotaPerUnit := common.QuotaPerUnit
+	common.QuotaPerUnit = 500000
+	t.Cleanup(func() { common.QuotaPerUnit = oldQuotaPerUnit })
+
+	user := insertUserForPaymentGuardTest(t, 601, 0)
+	insertTopUpForPaymentGuardTest(t, "DIRECTWX1", user.Id, PaymentProviderWeChatDirect) // Amount 2, Money 9.99
+
+	// 金额不符：不入账，订单保持待支付
+	_, err := RechargeDirectPay("DIRECTWX1", PaymentProviderWeChatDirect, 1, "4200001", "1.2.3.4")
+	assert.ErrorIs(t, err, ErrPaymentAmountMismatch)
+	assert.Zero(t, getUserQuotaForPaymentGuardTest(t, user.Id))
+	assert.Equal(t, common.TopUpStatusPending, getTopUpStatusForPaymentGuardTest(t, "DIRECTWX1"))
+
+	// 渠道不符：不入账
+	_, err = RechargeDirectPay("DIRECTWX1", PaymentProviderAlipayDirect, 999, "x", "1.2.3.4")
+	assert.ErrorIs(t, err, ErrPaymentMethodMismatch)
+
+	// 正确金额（分）：入账一次
+	alreadyDone, err := RechargeDirectPay("DIRECTWX1", PaymentProviderWeChatDirect, 999, "4200001", "1.2.3.4")
+	require.NoError(t, err)
+	assert.False(t, alreadyDone)
+	assert.Equal(t, 2*500000, getUserQuotaForPaymentGuardTest(t, user.Id))
+	assert.Equal(t, common.TopUpStatusSuccess, getTopUpStatusForPaymentGuardTest(t, "DIRECTWX1"))
+
+	// 重复通知 / 轮询查单：幂等
+	alreadyDone, err = RechargeDirectPay("DIRECTWX1", PaymentProviderWeChatDirect, 999, "4200001", "1.2.3.4")
+	require.NoError(t, err)
+	assert.True(t, alreadyDone)
+	assert.Equal(t, 2*500000, getUserQuotaForPaymentGuardTest(t, user.Id))
+
+	_, err = RechargeDirectPay("NOSUCHORDER", PaymentProviderWeChatDirect, 999, "x", "1.2.3.4")
+	assert.ErrorIs(t, err, ErrTopUpNotFound)
+}
+
+func TestGetUserTopUpByTradeNoIsScopedToOwner(t *testing.T) {
+	truncateTables(t)
+	user := insertUserForPaymentGuardTest(t, 602, 0)
+	insertTopUpForPaymentGuardTest(t, "DIRECTALI1", user.Id, PaymentProviderAlipayDirect)
+
+	topUp, err := GetUserTopUpByTradeNo(user.Id, "DIRECTALI1")
+	require.NoError(t, err)
+	assert.Equal(t, PaymentProviderAlipayDirect, topUp.PaymentProvider)
+
+	_, err = GetUserTopUpByTradeNo(user.Id+1, "DIRECTALI1")
+	assert.ErrorIs(t, err, ErrTopUpNotFound)
+}
+
+// 成功开通的路径在 controller/topup_direct_test.go 覆盖：CompleteSubscriptionOrder
+// 在事务内另取连接读套餐，单连接的内存库会死锁。
+func TestRechargeDirectSubscriptionRejectsWrongAmountOrProvider(t *testing.T) {
+	truncateTables(t)
+	user := insertUserForPaymentGuardTest(t, 603, 0)
+	plan := insertSubscriptionPlanForPaymentGuardTest(t, 603) // PriceAmount 9.99
+	insertSubscriptionOrderForPaymentGuardTest(t, "SUBUSR603NOx", user.Id, plan.Id, PaymentProviderWeChatDirect)
+
+	_, err := RechargeDirectSubscription("SUBUSR603NOx", PaymentProviderWeChatDirect, 1, "42")
+	assert.ErrorIs(t, err, ErrPaymentAmountMismatch)
+	_, err = RechargeDirectSubscription("SUBUSR603NOx", PaymentProviderAlipayDirect, 999, "42")
+	assert.ErrorIs(t, err, ErrPaymentMethodMismatch)
+	_, err = RechargeDirectSubscription("NOSUCH", PaymentProviderWeChatDirect, 999, "42")
+	assert.ErrorIs(t, err, ErrSubscriptionOrderNotFound)
+	assert.Zero(t, countUserSubscriptionsForPaymentGuardTest(t, user.Id))
+	assert.Equal(t, common.TopUpStatusPending, GetSubscriptionOrderByTradeNo("SUBUSR603NOx").Status)
+
+	_, err = GetUserSubscriptionOrderByTradeNo(user.Id+1, "SUBUSR603NOx")
+	assert.ErrorIs(t, err, ErrSubscriptionOrderNotFound)
+}

@@ -82,6 +82,8 @@ func SetApiRouter(router *gin.Engine) {
 		// :env separates test vs prod URLs so the operator can register each
 		// in Pancake's matching webhook slot; handler enforces env match.
 		apiRouter.POST("/waffo-pancake/webhook/:env", anonymousRequestBodyLimit, controller.WaffoPancakeWebhook)
+		apiRouter.POST("/payment/wxpay/notify", anonymousRequestBodyLimit, controller.WeChatPayNotify)
+		apiRouter.POST("/payment/alipay/notify", anonymousRequestBodyLimit, controller.AlipayNotify)
 
 		// Universal secure verification routes
 		apiRouter.GET("/verify/methods", middleware.UserAuth(), middleware.DisableCache(), controller.GetVerificationMethods)
@@ -139,6 +141,10 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/waffo/pay", middleware.CriticalRateLimit(), middleware.RejectSharedWalletMember(), controller.RequestWaffoPay)
 				selfRoute.POST("/waffo-pancake/amount", controller.RequestWaffoPancakeAmount)
 				selfRoute.POST("/waffo-pancake/pay", middleware.CriticalRateLimit(), middleware.RejectSharedWalletMember(), controller.RequestWaffoPancakePay)
+				// 官方微信支付 / 支付宝直连（扫码），状态查询供前端轮询
+				selfRoute.POST("/wxpay/pay", middleware.CriticalRateLimit(), middleware.RejectSharedWalletMember(), controller.RequestWeChatDirectPay)
+				selfRoute.POST("/alipay/pay", middleware.CriticalRateLimit(), middleware.RejectSharedWalletMember(), controller.RequestAlipayDirectPay)
+				selfRoute.GET("/direct-pay/status", controller.GetDirectPayOrderStatus)
 				selfRoute.POST("/aff_transfer", middleware.UserCriticalRateLimit("aff-transfer"), controller.TransferAffQuota)
 				selfRoute.PUT("/setting", controller.UpdateUserSetting)
 
@@ -204,6 +210,8 @@ func SetApiRouter(router *gin.Engine) {
 			subscriptionRoute.POST("/stripe/pay", middleware.CriticalRateLimit(), middleware.RejectSharedWalletMember(), controller.SubscriptionRequestStripePay)
 			subscriptionRoute.POST("/creem/pay", middleware.CriticalRateLimit(), middleware.RejectSharedWalletMember(), controller.SubscriptionRequestCreemPay)
 			subscriptionRoute.POST("/waffo-pancake/pay", middleware.CriticalRateLimit(), middleware.RejectSharedWalletMember(), controller.SubscriptionRequestWaffoPancakePay)
+			subscriptionRoute.POST("/wxpay/pay", middleware.CriticalRateLimit(), middleware.RejectSharedWalletMember(), controller.SubscriptionRequestWeChatDirectPay)
+			subscriptionRoute.POST("/alipay/pay", middleware.CriticalRateLimit(), middleware.RejectSharedWalletMember(), controller.SubscriptionRequestAlipayDirectPay)
 		}
 		subscriptionAdminRoute := apiRouter.Group("/subscription/admin")
 		subscriptionAdminRoute.Use(middleware.AdminAuth())
@@ -245,6 +253,7 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.DELETE("/channel_affinity_cache", controller.ClearChannelAffinityCache)
 			optionRoute.POST("/rest_model_ratio", controller.ResetModelRatio)
 			optionRoute.GET("/waffo-pancake/catalog", controller.ListWaffoPancakeCatalog)
+			optionRoute.GET("/direct-pay/check", controller.CheckDirectPayConfig)
 			optionRoute.POST("/waffo-pancake/pair", controller.CreateWaffoPancakePair)
 			optionRoute.POST("/waffo-pancake/save", controller.SaveWaffoPancake)
 			optionRoute.POST("/waffo-pancake/subscription-product", controller.CreateWaffoPancakeSubscriptionProduct)
