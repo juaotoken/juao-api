@@ -28,6 +28,13 @@ func openAIVideoTask() *model.Task {
 	task := &model.Task{}
 	task.Properties.OriginModelName = "doubao-seedance-2-5-flash"
 	task.Properties.UpstreamModelName = "seedance-2-5-flash"
+	task.PrivateData.PluginState = []byte(`{"format":"tokease-openai-video"}`)
+	return task
+}
+
+func slsTask() *model.Task {
+	task := &model.Task{}
+	task.PrivateData.PluginState = []byte(`{"format":"sls"}`)
 	return task
 }
 
@@ -35,7 +42,8 @@ func TestUpstreamFormat(t *testing.T) {
 	assert.Equal(t, FormatSLS, upstreamFormat(""))
 	assert.Equal(t, FormatSLS, upstreamFormat("sls"))
 	assert.Equal(t, FormatSLS, upstreamFormat("unknown"))
-	assert.Equal(t, FormatSLS, upstreamFormat("openai-video"))
+	// 改名前保存的旧值按 tokease 协议处理
+	assert.Equal(t, FormatOpenAIVideo, upstreamFormat("openai-video"))
 	assert.Equal(t, FormatOpenAIVideo, upstreamFormat("tokease-openai-video"))
 	assert.Equal(t, FormatOpenAIVideo, upstreamFormat(" tokease-openai-video "))
 }
@@ -66,14 +74,26 @@ func TestParseResponseOpenAIVideoHidesUpstream(t *testing.T) {
 	out, taskErr := a.ParseResponse(nil, resp, info)
 	require.Nil(t, taskErr)
 	assert.Equal(t, "cgt-20261217120129-6eniq", out.UpstreamTaskID)
+	assert.JSONEq(t, `{"format":"tokease-openai-video"}`, string(out.PluginState))
 
 	var data map[string]any
 	require.NoError(t, common.Unmarshal(out.TaskData, &data))
 	assert.Equal(t, "doubao-seedance-2-5", data["model"])
-	assert.Equal(t, "cgt-20261217120129-6eniq", data["task_id"])
-	assert.Equal(t, "queued", data["status"])
+	assert.Equal(t, "QUEUED", data["status"], "same status vocabulary as polling")
+	assert.NotContains(t, data, "id", "no platform task id in context: omit it")
+	assert.NotContains(t, string(out.TaskData), "cgt-", "upstream task id must not reach users")
 	assert.NotContains(t, string(out.TaskData), "seedance2.5")
 	assert.NotContains(t, string(out.TaskData), "video.generation")
+
+	// 有平台任务 ID 时用平台 ID
+	info.TaskRelayInfo = &relaycommon.TaskRelayInfo{PublicTaskID: "task_abc"}
+	resp = &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewBufferString(body))}
+	out, taskErr = a.ParseResponse(nil, resp, info)
+	require.Nil(t, taskErr)
+	require.NoError(t, common.Unmarshal(out.TaskData, &data))
+	assert.Equal(t, "task_abc", data["id"])
+	assert.Equal(t, "task_abc", data["task_id"])
+	assert.NotContains(t, string(out.TaskData), "cgt-")
 }
 
 func TestParseResponseSLSKeepsRawBody(t *testing.T) {
@@ -84,6 +104,7 @@ func TestParseResponseSLSKeepsRawBody(t *testing.T) {
 	require.Nil(t, taskErr)
 	assert.Equal(t, "vid_1", out.UpstreamTaskID)
 	assert.JSONEq(t, body, string(out.TaskData))
+	assert.JSONEq(t, `{"format":"sls"}`, string(out.PluginState))
 }
 
 func TestParseTaskResultOpenAIVideo(t *testing.T) {
@@ -127,13 +148,14 @@ func TestParseTaskResultOpenAIVideo(t *testing.T) {
 		info, err := a.ParseTaskResult(openAIVideoTask(), &http.Response{}, body)
 		require.NoError(t, err)
 		assert.Equal(t, string(model.TaskStatusFailure), info.Status)
-		assert.Equal(t, "content rejected", info.Reason)
+		assert.Equal(t, msgFailedSensitive, info.Reason)
+		assert.NotContains(t, info.Reason, "content rejected")
 	})
 
 	t.Run("failed reads error string and defaults", func(t *testing.T) {
-		info, err := a.ParseTaskResult(openAIVideoTask(), &http.Response{}, []byte(`{"status":"failed","error":"boom"}`))
+		info, err := a.ParseTaskResult(openAIVideoTask(), &http.Response{}, []byte(`{"status":"failed","error":"tokease plugin boom at x.js:1"}`))
 		require.NoError(t, err)
-		assert.Equal(t, "boom", info.Reason)
+		assert.Equal(t, msgFailedGeneric, info.Reason)
 
 		info, err = a.ParseTaskResult(openAIVideoTask(), &http.Response{}, []byte(`{"status":"cancelled"}`))
 		require.NoError(t, err)
@@ -177,8 +199,27 @@ func TestSanitizeTaskDataForTaskOpenAIVideo(t *testing.T) {
 	assert.NotContains(t, string(out), `"seedance-2-5-flash"`)
 	assert.NotContains(t, string(out), "cgt-")
 
-	failed := a.SanitizeTaskDataForTask(openAIVideoTask(), []byte(`{"object":"video.generation","status":"failed","error":{"message":"content rejected"}}`))
-	assert.JSONEq(t, `{"status":"FAILURE","progress":"0%","fail_reason":"content rejected","model":"doubao-seedance-2-5-flash"}`, string(failed))
+	failed := a.SanitizeTaskDataForTask(openAIVideoTask(), []byte(`{"object":"video.generation","status":"failed","error":{"message":"上游 tokease 渠道余额不足"}}`))
+	assert.JSONEq(t, `{"status":"FAILURE","progress":"0%","fail_reason":"`+msgFailedGeneric+`","model":"doubao-seedance-2-5-flash"}`, string(failed))
+	assert.NotContains(t, string(failed), "tokease")
+}
+
+// 已知协议时按任务记录的协议解析：SLS 渠道返回 {"status":"error"} 这类异常体时
+// 不能被当成 OpenAI 格式；未知协议（旧任务）时只认 object=video.generation 的形状。
+func TestPollProtocolFollowsTaskState(t *testing.T) {
+	a := &Adaptor{}
+	slsError := []byte(`{"status":"error","message":"internal"}`)
+	_, err := a.ParseTaskResult(slsTask(), &http.Response{}, slsError)
+	require.Error(t, err, "an SLS task never parses as the OpenAI shape")
+	assert.Nil(t, a.SanitizeTaskDataForTask(slsTask(), slsError))
+
+	// 旧任务（无协议记录）：没有 object 的异常体也不按 OpenAI 解析
+	_, err = a.ParseTaskResult(&model.Task{}, &http.Response{}, slsError)
+	require.Error(t, err)
+
+	// SLS 任务收到 OpenAI 形状的体也按 SLS 处理（不会误判）
+	_, err = a.ParseTaskResult(slsTask(), &http.Response{}, []byte(tokeaseCompletedPoll))
+	require.Error(t, err)
 }
 
 func TestSanitizeTaskDataForTaskSLSUnchanged(t *testing.T) {

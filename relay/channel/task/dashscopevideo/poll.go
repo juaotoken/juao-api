@@ -120,6 +120,17 @@ func parsePollBody(body []byte) (*parsedPoll, bool) {
 	if _, hasOutput := probe["output"]; hasOutput {
 		return parseDashScopePoll(body)
 	}
+	// A gateway may wrap the DashScope body as {"data":{"output":...}}; an SLS
+	// envelope's data never carries "output".
+	if data, ok := probe["data"].(map[string]any); ok {
+		if _, hasOutput := data["output"]; hasOutput {
+			inner, err := common.Marshal(data)
+			if err != nil {
+				return nil, false
+			}
+			return parseDashScopePoll(inner)
+		}
+	}
 	if _, hasData := probe["data"]; hasData {
 		return parseSLSPoll(body)
 	}

@@ -58,6 +58,22 @@ func TestOfficialError(t *testing.T) {
 			officialError{500, "InternalError.Timeout", msgTaskTimeout}},
 		{"unclassified", 0, "", "upstream rejected",
 			officialError{500, "InternalError", msgInternalError}},
+		// 上游自身故障带 invalid / download 字样时不能说成客户参数错误
+		{"upstream 5xx with invalid wording", 502, "", "invalid response from backend",
+			officialError{500, "InternalError", msgInternalError}},
+		{"upstream 5xx with missing wording", 500, "", "missing worker",
+			officialError{500, "InternalError", msgInternalError}},
+		{"upstream 5xx with download wording", 500, "", "failed to download weights",
+			officialError{500, "InternalError", msgInternalError}},
+		{"422 with invalid wording is a user error", 422, "", "invalid size",
+			officialError{400, "InvalidParameter", msgInvalidParameter}},
+		// 我方渠道账号的问题（欠费、key 失效、无权限）都不是客户的错
+		{"arrearage", 400, "Arrearage", "Access denied, please make sure your account is in good standing.",
+			officialError{500, "InternalError", msgInternalError}},
+		{"invalid api key in async body", 0, "InvalidApiKey", "Invalid API-key provided.",
+			officialError{500, "InternalError", msgInternalError}},
+		{"access denied", 400, "AccessDenied.Unpurchased", "Access to model denied.",
+			officialError{500, "InternalError", msgInternalError}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

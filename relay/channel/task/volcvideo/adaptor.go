@@ -330,25 +330,36 @@ func (a *Adaptor) ParseResponse(c *gin.Context, resp *http.Response, info *relay
 		return nil, service.TaskErrorWrapper(errors.New("upstream response missing task id"), "missing_task_id", http.StatusBadGateway)
 	}
 
-	if a.format == FormatOpenAIVideo {
+	format := a.format
+	if format == "" {
+		format = FormatSLS
+	}
+	if format == FormatOpenAIVideo {
 		// Store the submit snapshot in the SLS shape with the client's model
-		// name, so the upstream's own model name and object type never reach
-		// users before the first poll.
-		status := parsed.Status
+		// name and the status vocabulary polling uses, so the upstream's own
+		// task ID, model name and object type never reach users before the
+		// first poll. The platform task ID stands in when it is known.
+		status := openAIVideoPoll{Status: parsed.Status}.volcData().Status
 		if status == "" {
-			status = "queued"
+			status = "QUEUED"
 		}
-		snapshot, err := common.Marshal(map[string]any{
-			"id": taskID, "task_id": taskID, "object": "video",
-			"model": info.OriginModelName, "status": status,
-		})
+		view := map[string]any{"object": "video", "model": info.OriginModelName, "status": status}
+		if info.TaskRelayInfo != nil && info.PublicTaskID != "" {
+			view["id"] = info.PublicTaskID
+			view["task_id"] = info.PublicTaskID
+		}
+		snapshot, err := common.Marshal(view)
 		if err != nil {
 			return nil, service.TaskErrorWrapper(err, "invalid_response", http.StatusInternalServerError)
 		}
 		body = snapshot
 	}
+	state, err := common.Marshal(pluginState{Format: format})
+	if err != nil {
+		return nil, service.TaskErrorWrapper(err, "invalid_response", http.StatusInternalServerError)
+	}
 
-	return &channel.TaskSubmitResponse{UpstreamTaskID: taskID, TaskData: body}, nil
+	return &channel.TaskSubmitResponse{UpstreamTaskID: taskID, TaskData: body, PluginState: state}, nil
 }
 
 // GetModelList returns a copy of ModelList so callers cannot mutate the
@@ -383,8 +394,15 @@ func (a *Adaptor) FetchTask(baseURL, key string, task *model.Task, proxy string)
 // TaskInfo shape.
 func (a *Adaptor) ParseTaskResult(task *model.Task, resp *http.Response, body []byte) (*relaycommon.TaskInfo, error) {
 	var envelope pollEnvelope
-	if poll, ok := decodeOpenAIVideoPoll(body); ok {
+	if poll, ok := openAIPollFor(task, body); ok {
 		envelope = pollEnvelope{Code: "success", Data: poll.volcData()}
+		if envelope.Data.Status == "FAILURE" {
+			taskID := ""
+			if task != nil {
+				taskID = task.TaskID
+			}
+			common.SysLog(fmt.Sprintf("volcvideo task %s upstream failure: %s", taskID, poll.rawFailure()))
+		}
 	} else if err := common.Unmarshal(body, &envelope); err != nil {
 		return nil, fmt.Errorf("invalid poll response: %w", err)
 	}
@@ -454,7 +472,7 @@ func (a *Adaptor) SanitizeTaskData(body []byte) []byte {
 // OpenAI-format poll (tokease.cn) is rewritten into the SLS snapshot fields
 // and labelled with the client's model name instead of the upstream's.
 func (a *Adaptor) SanitizeTaskDataForTask(task *model.Task, body []byte) []byte {
-	if poll, ok := decodeOpenAIVideoPoll(body); ok {
+	if poll, ok := openAIPollFor(task, body); ok {
 		out, err := common.Marshal(poll.snapshot(task))
 		if err != nil {
 			return nil

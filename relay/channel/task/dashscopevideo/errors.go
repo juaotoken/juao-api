@@ -63,7 +63,15 @@ func newOfficialError(status int, code, message string) officialError {
 		return false
 	}
 
+	// 关键词兜底只用于客户请求本身出错的情况：异步失败（0）或 400 / 422。
+	// 上游 5xx 带 invalid、download 之类字样是上游自己的故障，不能说成客户参数错误。
+	userStatus := status == 0 || status == http.StatusBadRequest || status == http.StatusUnprocessableEntity
+	lowerCode := strings.ToLower(code)
+
 	switch {
+	case isAccountSideCode(lowerCode):
+		// 欠费、key 失效、无权限：是我方渠道账号的问题，不是客户的错。
+		return officialError{http.StatusInternalServerError, "InternalError", msgInternalError}
 	case containsAny("datainspection", "data_inspection", "inappropriate", "敏感", "违规", "审核", "不合规", "安全检测"):
 		switch {
 		case containsAny("input or output", "输入或输出"):
@@ -75,7 +83,7 @@ func newOfficialError(status int, code, message string) officialError {
 		return officialError{http.StatusBadRequest, "DataInspectionFailed", msgInspection}
 	case containsAny("ipinfringement", "infringement", "侵权", "版权"):
 		return officialError{http.StatusBadRequest, "IPInfringementSuspect", msgIPInfringement}
-	case containsAny("invalidurl", "invalid_image_url", "download", "下载", "无法访问", "image url error"):
+	case userStatus && containsAny("invalidurl", "invalid_image_url", "download", "下载", "无法访问", "image url error"):
 		return officialError{http.StatusBadRequest, "InvalidURL", msgDownloadFailed}
 	case status == http.StatusTooManyRequests || containsAny("throttl", "rate limit", "限流"):
 		return officialError{http.StatusTooManyRequests, "Throttling", msgThrottling}
@@ -86,10 +94,21 @@ func newOfficialError(status int, code, message string) officialError {
 		// user's request is not at fault.
 		return officialError{http.StatusInternalServerError, "InternalError", msgInternalError}
 	case status == http.StatusBadRequest || status == http.StatusUnprocessableEntity || strings.HasPrefix(code, "InvalidParameter") ||
-		containsAny("invalid", "missing", "required", "参数"):
+		(userStatus && containsAny("invalid", "missing", "required", "参数")):
 		return officialError{http.StatusBadRequest, "InvalidParameter", invalidParameterMessage(text)}
 	}
 	return officialError{http.StatusInternalServerError, "InternalError", msgInternalError}
+}
+
+// isAccountSideCode reports upstream codes that blame our own channel account
+// (arrears, bad key, access denied) rather than the user's request.
+func isAccountSideCode(lowerCode string) bool {
+	switch {
+	case lowerCode == "arrearage", lowerCode == "invalidapikey", lowerCode == "invalid_api_key",
+		strings.HasPrefix(lowerCode, "accessdenied"), lowerCode == "insufficient_user_quota", lowerCode == "insufficient_quota":
+		return true
+	}
+	return false
 }
 
 // invalidParameterMessage names the offending parameter in the official

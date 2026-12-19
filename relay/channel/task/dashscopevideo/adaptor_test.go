@@ -317,3 +317,35 @@ func TestRender(t *testing.T) {
 func readCloser(body string) io.ReadCloser {
 	return io.NopCloser(strings.NewReader(body))
 }
+
+// 轮询快照里的 format 要反映任务实际使用的上游协议，而不是一律写 dashscope；
+// Model Router 若把百炼响应包在 {"data":{...}} 里也要能解析。
+func TestModelRouterPollSnapshotFormatAndDataWrapper(t *testing.T) {
+	a := &Adaptor{}
+	task := &model.Task{}
+	state, err := common.Marshal(pluginState{Format: FormatModelRouter})
+	require.NoError(t, err)
+	task.PrivateData.PluginState = state
+
+	body := `{"model":"happywan","mr_req_id":"RN9","request_id":"r","output":{"task_id":"qwen_b646","task_status":"SUCCEEDED","video_url":"https://oss/v.mp4","output_format":"mp4"},"usage":{"SR":480,"duration":4,"input_video_duration":0,"output_video_duration":4,"ratio":"16:9","video_count":1}}`
+	snapshot := decode(t, string(a.SanitizeTaskDataForTask(task, []byte(body))))
+	assert.Equal(t, FormatModelRouter, snapshot["format"])
+	assert.Equal(t, "SUCCEEDED", snapshot["task_status"])
+
+	// 未知任务（无插件状态）保持 dashscope
+	snapshot = decode(t, string(a.SanitizeTaskDataForTask(nil, []byte(body))))
+	assert.Equal(t, FormatDashScope, snapshot["format"])
+
+	wrapped := `{"code":"","data":` + body + `}`
+	info, err := a.ParseTaskResult(task, nil, []byte(wrapped))
+	require.NoError(t, err)
+	assert.Equal(t, string(model.TaskStatusSuccess), info.Status)
+	assert.Equal(t, "https://oss/v.mp4", info.Url)
+	assert.Equal(t, float64(4), info.UsageFacts["output_seconds"])
+
+	// SLS 的 data 包络（没有 output）仍按 SLS 解析
+	sls := `{"code":"success","data":{"status":"SUCCESS","result_url":"https://oss/s.mp4","duration":5,"resolution":"720p"}}`
+	parsed, ok := parsePollBody([]byte(sls))
+	require.True(t, ok)
+	assert.Equal(t, FormatSLSV2, parsed.snapshot.Format)
+}

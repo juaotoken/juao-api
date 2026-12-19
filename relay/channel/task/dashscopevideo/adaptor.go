@@ -348,9 +348,19 @@ func failureReason(snapshot taskSnapshot) string {
 // SanitizeTaskData stores the normalized snapshot instead of the upstream
 // body: resale gateways embed their own account and billing fields there.
 func (a *Adaptor) SanitizeTaskData(body []byte) []byte {
+	return a.SanitizeTaskDataForTask(nil, body)
+}
+
+// SanitizeTaskDataForTask is SanitizeTaskData with the task at hand, so the
+// snapshot records the protocol the task was submitted with: Model Router
+// answers in the DashScope body shape, which alone would read as dashscope.
+func (a *Adaptor) SanitizeTaskDataForTask(task *model.Task, body []byte) []byte {
 	parsed, ok := parsePollBody(body)
 	if !ok || parsed.pollError != "" {
 		return nil
+	}
+	if task != nil && parsed.snapshot.Format == FormatDashScope {
+		parsed.snapshot.Format = taskFormat(task)
 	}
 	out, err := common.Marshal(parsed.snapshot)
 	if err != nil {

@@ -20,17 +20,82 @@ const (
 	// tokease.cn: {"object":"video.generation","status":"completed",
 	// "output":{"video_url":...},"usage":{"total_tokens":...}}.
 	FormatOpenAIVideo = "tokease-openai-video"
+	// formatOpenAIVideoLegacy is the value saved before the protocol was
+	// renamed; channels configured with it keep using the tokease protocol.
+	formatOpenAIVideoLegacy = "openai-video"
+)
+
+// Client-visible failure reasons of tokease tasks. The upstream's own wording
+// (gateway names, plugin traces, vendor codes) is logged server-side only.
+const (
+	msgFailedSensitive = "The request or the generated video may contain sensitive information."
+	msgFailedGeneric   = "Video generation failed. Please try again later or contact support."
 )
 
 func upstreamFormat(value string) string {
-	if strings.TrimSpace(value) == FormatOpenAIVideo {
+	switch strings.TrimSpace(value) {
+	case FormatOpenAIVideo, formatOpenAIVideoLegacy:
 		return FormatOpenAIVideo
 	}
 	return FormatSLS
 }
 
+// pluginState is persisted on the task at submit so polling knows which
+// upstream protocol the task was sent with.
+type pluginState struct {
+	Format string `json:"format"`
+}
+
+// taskFormat reads the protocol recorded at submit; known is false for tasks
+// submitted before it was recorded.
+func taskFormat(task *model.Task) (format string, known bool) {
+	if task == nil || len(task.PrivateData.PluginState) == 0 {
+		return "", false
+	}
+	var state pluginState
+	if common.Unmarshal(task.PrivateData.PluginState, &state) != nil || state.Format == "" {
+		return "", false
+	}
+	return upstreamFormat(state.Format), true
+}
+
+// openAIPollFor decodes body as a tokease OpenAI poll object when the task
+// uses that protocol. For tasks without a recorded protocol the shape decides,
+// and only an explicit "object":"video.generation" counts, so an SLS error
+// body such as {"status":"error"} is never mistaken for it.
+func openAIPollFor(task *model.Task, body []byte) (openAIVideoPoll, bool) {
+	format, known := taskFormat(task)
+	if known && format != FormatOpenAIVideo {
+		return openAIVideoPoll{}, false
+	}
+	poll, ok := decodeOpenAIVideoPoll(body)
+	if !ok {
+		return openAIVideoPoll{}, false
+	}
+	if !known && poll.Object != "video.generation" {
+		return openAIVideoPoll{}, false
+	}
+	return poll, true
+}
+
+// publicFailureReason restates an upstream failure without its wording.
+func publicFailureReason(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		// No upstream reason: the caller's default ("task failed") applies.
+		return ""
+	}
+	text := strings.ToLower(raw)
+	for _, word := range []string{"sensitive", "inappropriate", "risk", "审核", "敏感", "违规", "不合规"} {
+		if strings.Contains(text, word) {
+			return msgFailedSensitive
+		}
+	}
+	return msgFailedGeneric
+}
+
 // openAIVideoPoll is the OpenAI video-generation poll object.
 type openAIVideoPoll struct {
+	Object   string     `json:"object"`
 	Status   string     `json:"status"`
 	Progress tokenCount `json:"progress"`
 	Output   struct {
@@ -101,15 +166,16 @@ func (p openAIVideoPoll) volcData() pollData {
 		data.Progress = "100%"
 	case "failed", "cancelled", "canceled", "expired":
 		data.Status = "FAILURE"
-		data.FailReason = p.errorMessage()
+		data.FailReason = publicFailureReason(p.rawFailure())
 	default:
 		data.Status = p.Status
 	}
 	return data
 }
 
-// errorMessage reads error as {"message":...} or a bare string.
-func (p openAIVideoPoll) errorMessage() string {
+// rawFailure is the upstream's own failure text (code and message, or a bare
+// string). It is for the server log and classification only.
+func (p openAIVideoPoll) rawFailure() string {
 	switch common.GetJsonType(p.Error) {
 	case "object":
 		var detail struct {
@@ -117,10 +183,7 @@ func (p openAIVideoPoll) errorMessage() string {
 			Code    string `json:"code"`
 		}
 		if common.Unmarshal(p.Error, &detail) == nil {
-			if detail.Message != "" {
-				return detail.Message
-			}
-			return detail.Code
+			return strings.TrimSpace(detail.Code + " " + detail.Message)
 		}
 	case "string":
 		var message string

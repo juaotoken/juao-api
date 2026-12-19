@@ -363,3 +363,17 @@ func TestUsageAPIRejectsBadRequests(t *testing.T) {
 		assert.Contains(t, hit(http.MethodPost, "/v1/usage/export", exportBody, nil).Message, "导出提交过于频繁")
 	})
 }
+
+// 数据库出错时只返回固定文案，SQL、表名等内部错误原文只写服务端日志。
+func TestUsageAPIHidesInternalErrors(t *testing.T) {
+	f := setupUsageAPIFixture(t, "sqlite", "")
+	require.NoError(t, model.LOG_DB.Migrator().DropTable(&model.Log{}))
+
+	status, response := f.call(t, http.MethodGet, "/v1/usage/report", f.rangeQuery(nil), "", f.key)
+	assert.Equal(t, http.StatusInternalServerError, status)
+	assert.Equal(t, "查询用量失败", response.Message)
+
+	status, response = f.call(t, http.MethodGet, "/v1/usage/logs", f.rangeQuery(nil), "", f.key)
+	assert.Equal(t, http.StatusInternalServerError, status)
+	assert.Equal(t, "查询日志失败", response.Message)
+}
