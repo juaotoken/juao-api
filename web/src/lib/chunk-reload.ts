@@ -80,6 +80,23 @@ export const pageReloader = {
   reload: () => window.location.reload(),
 }
 
+/**
+ * Read-only check used during render: true when the error is a stale chunk and
+ * no reload was attempted within the window. Does not record anything, so a
+ * render that React discards cannot use up the single reload.
+ */
+export function shouldReloadForChunkError(error: unknown): boolean {
+  if (!isChunkLoadError(error)) return false
+  const storage = browserSessionStorage()
+  if (!storage) return false
+  try {
+    const last = Number(storage.getItem(CHUNK_RELOAD_KEY) ?? 0)
+    return !(last > 0 && Date.now() - last < CHUNK_RELOAD_WINDOW_MS)
+  } catch {
+    return false
+  }
+}
+
 /** claimChunkReload against this tab's session storage and the current time. */
 export function claimChunkReloadNow(error: unknown): boolean {
   return claimChunkReload(error, browserSessionStorage(), Date.now())

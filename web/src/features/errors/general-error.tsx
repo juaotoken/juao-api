@@ -21,7 +21,10 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
-import { claimChunkReloadNow, pageReloader } from '@/lib/chunk-reload'
+import {
+  reloadForChunkError,
+  shouldReloadForChunkError,
+} from '@/lib/chunk-reload'
 import { cn } from '@/lib/utils'
 
 const FEEDBACK_URL = 'https://github.com/QuantumNous/new-api/issues'
@@ -48,11 +51,17 @@ export function GeneralError({
   const navigate = useNavigate()
   const { history } = useRouter()
   // A stale code chunk after a redeploy: reload once to load the new build and
-  // render nothing meanwhile; if it fails again within the window, show the page.
-  const [reloading] = useState(() => claimChunkReloadNow(error))
+  // render nothing meanwhile; if it fails again within the window, show the
+  // page. Render stays read-only; the reload is claimed and started in the
+  // effect, so a render React discards cannot use up the single reload.
+  const [chunkReload, setChunkReload] = useState<
+    'idle' | 'started' | 'blocked'
+  >('idle')
+  const wantsReload = chunkReload === 'idle' && shouldReloadForChunkError(error)
   useEffect(() => {
-    if (reloading) pageReloader.reload()
-  }, [reloading])
+    if (!wantsReload) return
+    setChunkReload(reloadForChunkError(error) ? 'started' : 'blocked')
+  }, [wantsReload, error])
   const status = getHttpStatus(error)
   const isRateLimited = status === 429
   const title = isRateLimited
@@ -62,7 +71,7 @@ export function GeneralError({
     ? t('Please wait a moment before trying again.')
     : t('Please try again later.')
 
-  if (reloading) return null
+  if (wantsReload || chunkReload === 'started') return null
 
   return (
     <div className={cn('h-svh w-full', className)}>

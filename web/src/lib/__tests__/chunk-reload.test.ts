@@ -25,6 +25,7 @@ import {
   installChunkReloadListener,
   isChunkLoadError,
   pageReloader,
+  shouldReloadForChunkError,
 } from '../chunk-reload'
 
 function chunkError(): Error {
@@ -148,5 +149,20 @@ describe('installChunkReloadListener', () => {
     } finally {
       uninstall()
     }
+  })
+})
+
+describe('shouldReloadForChunkError', () => {
+  test('is read-only so a discarded render cannot use up the reload', () => {
+    expect(shouldReloadForChunkError(chunkError())).toBe(true)
+    expect(shouldReloadForChunkError(chunkError())).toBe(true)
+    expect(sessionStorage.getItem(CHUNK_RELOAD_KEY)).toBeNull()
+  })
+
+  test('is false right after a reload was claimed', () => {
+    expect(claimChunkReload(chunkError(), sessionStorage, Date.now())).toBe(
+      true
+    )
+    expect(shouldReloadForChunkError(chunkError())).toBe(false)
   })
 })
