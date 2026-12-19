@@ -362,7 +362,6 @@ export type BillingSettings = {
   WeChatPayPublicKeyID: string
   AlipayEnabled: boolean
   AlipayWapEnabled: boolean
-  AlipaySandbox: boolean
   AlipayAppID: string
   'checkin_setting.enabled': boolean
   'checkin_setting.min_quota': number

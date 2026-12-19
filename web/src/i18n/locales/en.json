@@ -2639,7 +2639,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Related Projects",
     "footer.defaultCopyright": "All rights reserved.",
-    "footer.new\u0061pi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
+    "footer.newapi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment",
     "For private deployments, format: https://fastgpt.run/api/openapi": "For private deployments, format: https://fastgpt.run/api/openapi",
@@ -7064,9 +7064,18 @@
     "Payment successful": "Payment successful",
     "Payment was not completed": "Payment was not completed",
     "Requires H5 payment enabled in the merchant platform with the H5 payment domain configured": "Requires H5 payment enabled in the merchant platform with the H5 payment domain configured",
-    "Sandbox environment": "Sandbox environment",
     "This order has expired. Please create a new one.": "This order has expired. Please create a new one.",
     "WeChat Pay public key": "WeChat Pay public key",
-    "WeChat Pay public key ID": "WeChat Pay public key ID"
+    "WeChat Pay public key ID": "WeChat Pay public key ID",
+    "Off — WeChat Pay goes through epay": "Off — WeChat Pay goes through epay",
+    "Off — Alipay goes through epay": "Off — Alipay goes through epay",
+    "Main switch for official WeChat Pay. Desktop browsers pay by scanning a Native QR code; when off, WeChat Pay goes through epay.": "Main switch for official WeChat Pay. Desktop browsers pay by scanning a Native QR code; when off, WeChat Pay goes through epay.",
+    "Mobile browsers jump to WeChat to pay. Only works when the main switch above is on; requires H5 payment enabled in the merchant platform with the payment domain configured.": "Mobile browsers jump to WeChat to pay. Only works when the main switch above is on; requires H5 payment enabled in the merchant platform with the payment domain configured.",
+    "Main switch for official Alipay. Desktop browsers pay by scanning a 当面付 QR code; when off, Alipay goes through epay.": "Main switch for official Alipay. Desktop browsers pay by scanning a 当面付 QR code; when off, Alipay goes through epay.",
+    "Mobile browsers jump to Alipay to pay. Only works when the main switch above is on; requires 手机网站支付 signed on the Alipay Open Platform.": "Mobile browsers jump to Alipay to pay. Only works when the main switch above is on; requires 手机网站支付 signed on the Alipay Open Platform.",
+    "In effect": "In effect",
+    "Not in effect — missing: {{fields}}": "Not in effect — missing: {{fields}}",
+    "Not in effect — {{reason}}": "Not in effect — {{reason}}",
+    "payment compliance not confirmed": "payment compliance not confirmed"
   }
 }

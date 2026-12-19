@@ -28,7 +28,6 @@ export interface DirectPaySettingsValues {
   WeChatPayPublicKeyID: string
   AlipayEnabled: boolean
   AlipayWapEnabled: boolean
-  AlipaySandbox: boolean
   AlipayAppID: string
 }
 
@@ -54,7 +53,6 @@ export const DIRECT_PAY_DEFAULTS: DirectPaySettingsValues = {
   WeChatPayPublicKeyID: '',
   AlipayEnabled: false,
   AlipayWapEnabled: false,
-  AlipaySandbox: false,
   AlipayAppID: '',
 }
 

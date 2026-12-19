@@ -204,7 +204,6 @@ const BILLING_SECTIONS = [
           WeChatPayPublicKeyID: settings.WeChatPayPublicKeyID,
           AlipayEnabled: settings.AlipayEnabled,
           AlipayWapEnabled: settings.AlipayWapEnabled,
-          AlipaySandbox: settings.AlipaySandbox,
           AlipayAppID: settings.AlipayAppID,
         }}
       />

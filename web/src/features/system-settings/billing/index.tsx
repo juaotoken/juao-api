@@ -113,7 +113,6 @@ const defaultBillingSettings: BillingSettings = {
   WeChatPayPublicKeyID: '',
   AlipayEnabled: false,
   AlipayWapEnabled: false,
-  AlipaySandbox: false,
   AlipayAppID: '',
   'checkin_setting.enabled': false,
   'checkin_setting.min_quota': 1000,

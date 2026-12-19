@@ -59,6 +59,41 @@ describe('buildDirectPayOptionUpdates', () => {
   })
 })
 
+type CheckChannel = {
+  ok: boolean
+  enabled: boolean
+  effective: boolean
+  missing: string[]
+  message: string
+}
+
+function mockCheck(
+  wechat: Partial<CheckChannel>,
+  alipay: Partial<CheckChannel>
+) {
+  const base: CheckChannel = {
+    ok: false,
+    enabled: false,
+    effective: false,
+    missing: [],
+    message: '',
+  }
+  return vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        wechat: { ...base, ...wechat },
+        alipay: { ...base, ...alipay },
+        payment_compliance_confirmed: true,
+        notify_urls: {
+          wechat: 'https://test.example.com/api/payment/wxpay/notify',
+          alipay: 'https://test.example.com/api/payment/alipay/notify',
+        },
+      },
+    },
+  })
+}
+
 describe('DirectPaySettingsSection', () => {
   function renderSection() {
     const client = new QueryClient({
@@ -72,13 +107,13 @@ describe('DirectPaySettingsSection', () => {
   }
 
   test('all switches start off and saved secrets stay blank', () => {
+    mockCheck({}, {})
     renderSection()
     for (const name of [
       'Enable QR code payment',
       'Enable H5 mobile payment',
       'Enable 当面付 QR code payment',
       'Enable mobile website payment',
-      'Sandbox environment',
     ]) {
       expect(screen.getByRole('switch', { name })).toHaveAttribute(
         'aria-checked',
@@ -88,7 +123,52 @@ describe('DirectPaySettingsSection', () => {
     expect(screen.getByLabelText('APIv3 key')).toHaveValue('')
   })
 
+  test('there is no Alipay sandbox switch', () => {
+    mockCheck({}, {})
+    renderSection()
+    expect(
+      screen.queryByRole('switch', { name: 'Sandbox environment' })
+    ).not.toBeInTheDocument()
+    expect(screen.getAllByRole('switch')).toHaveLength(4)
+  })
+
+  test('each switch sits alone in its own row', () => {
+    mockCheck({}, {})
+    renderSection()
+    for (const toggle of screen.getAllByRole('switch')) {
+      const row = toggle.closest('[data-direct-pay-switch-row]')
+      expect(row?.querySelectorAll('[role="switch"]')).toHaveLength(1)
+    }
+  })
+
+  test('status line shows off, missing fields, or in effect per channel', async () => {
+    mockCheck(
+      {
+        enabled: true,
+        missing: ['商户 API 证书私钥', 'APIv3 密钥'],
+        message: '未填写完整',
+      },
+      {}
+    )
+    renderSection()
+    const wechatStatus = await screen.findByTestId('direct-pay-status-wechat')
+    expect(wechatStatus).toHaveTextContent('商户 API 证书私钥')
+    expect(wechatStatus).toHaveTextContent('APIv3 密钥')
+    expect(screen.getByTestId('direct-pay-status-alipay')).toHaveTextContent(
+      'goes through epay'
+    )
+    cleanup()
+    vi.restoreAllMocks()
+
+    mockCheck({ enabled: true, ok: true, effective: true }, {})
+    renderSection()
+    expect(
+      await screen.findByTestId('direct-pay-status-wechat')
+    ).toHaveTextContent('In effect')
+  })
+
   test('saving sends a typed secret but leaves untouched secrets alone', async () => {
+    mockCheck({}, {})
     const put = vi
       .spyOn(api, 'put')
       .mockResolvedValue({ data: { success: true, message: '' } })

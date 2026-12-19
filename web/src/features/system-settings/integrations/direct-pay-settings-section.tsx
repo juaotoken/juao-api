@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -31,6 +31,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
 
 import { updateSystemOption } from '../api'
 import { SettingsSwitchField } from '../components/settings-form-layout'
@@ -45,12 +46,23 @@ import {
 interface CheckResult {
   ok: boolean
   message: string
+  enabled: boolean
+  effective: boolean
+  missing: string[]
 }
 
 interface DirectPayCheck {
   wechat: CheckResult
   alipay: CheckResult
+  payment_compliance_confirmed: boolean
   notify_urls: { wechat: string; alipay: string }
+}
+
+const DIRECT_PAY_CHECK_KEY = ['direct-pay-check']
+
+async function fetchDirectPayCheck(): Promise<DirectPayCheck> {
+  const res = await api.get('/api/option/direct-pay/check')
+  return requireServerSuccess(res.data).data as DirectPayCheck
 }
 
 interface Props {
@@ -67,7 +79,14 @@ export function DirectPaySettingsSection(props: Props) {
   const [saved, setSaved] = useState(props.defaultValues)
   const [values, setValues] = useState(props.defaultValues)
   const [secrets, setSecrets] = useState<DirectPaySecrets>({})
-  const [check, setCheck] = useState<DirectPayCheck | null>(null)
+  const [showCheck, setShowCheck] = useState(false)
+  // Saved state of each channel (in effect or not), refreshed after saving.
+  const checkQuery = useQuery({
+    queryKey: DIRECT_PAY_CHECK_KEY,
+    queryFn: fetchDirectPayCheck,
+    meta: { errorToast: false },
+  })
+  const check = checkQuery.data
 
   const setValue = <K extends keyof DirectPaySettingsValues>(
     key: K,
@@ -88,6 +107,7 @@ export function DirectPaySettingsSection(props: Props) {
       setSaved(values)
       setSecrets({})
       void queryClient.invalidateQueries({ queryKey: ['system-options'] })
+      void queryClient.invalidateQueries({ queryKey: DIRECT_PAY_CHECK_KEY })
       toast.success(
         count > 0 ? t('Setting updated successfully') : t('No changes to save')
       )
@@ -96,11 +116,11 @@ export function DirectPaySettingsSection(props: Props) {
   })
 
   const runCheck = useMutation({
-    mutationFn: async () => {
-      const res = await api.get('/api/option/direct-pay/check')
-      return requireServerSuccess(res.data).data as DirectPayCheck
+    mutationFn: fetchDirectPayCheck,
+    onSuccess: (data) => {
+      queryClient.setQueryData(DIRECT_PAY_CHECK_KEY, data)
+      setShowCheck(true)
     },
-    onSuccess: setCheck,
     onError: (error) => handleServerError(error, t('Check failed')),
   })
 
@@ -118,25 +138,36 @@ export function DirectPaySettingsSection(props: Props) {
 
       <div className='space-y-4'>
         <h4 className='text-sm font-semibold'>{t('Official WeChat Pay')}</h4>
-        <div className='grid gap-4 sm:grid-cols-2'>
-          <SettingsSwitchField
-            controlId='wechat-pay-enabled'
-            checked={values.WeChatPayEnabled}
-            onCheckedChange={(v) => setValue('WeChatPayEnabled', v)}
-            label={t('Enable QR code payment')}
-            description={t('Native payment for desktop browsers')}
-            className='py-0'
-          />
-          <SettingsSwitchField
-            controlId='wechat-pay-h5-enabled'
-            checked={values.WeChatPayH5Enabled}
-            onCheckedChange={(v) => setValue('WeChatPayH5Enabled', v)}
-            label={t('Enable H5 mobile payment')}
-            description={t(
-              'Requires H5 payment enabled in the merchant platform with the H5 payment domain configured'
-            )}
-            className='py-0'
-          />
+        <ChannelStatus
+          testId='direct-pay-status-wechat'
+          result={check?.wechat}
+          offText={t('Off — WeChat Pay goes through epay')}
+        />
+        <div className='space-y-2'>
+          <SwitchRow>
+            <SettingsSwitchField
+              controlId='wechat-pay-enabled'
+              checked={values.WeChatPayEnabled}
+              onCheckedChange={(v) => setValue('WeChatPayEnabled', v)}
+              label={t('Enable QR code payment')}
+              description={t(
+                'Main switch for official WeChat Pay. Desktop browsers pay by scanning a Native QR code; when off, WeChat Pay goes through epay.'
+              )}
+              className='py-0'
+            />
+          </SwitchRow>
+          <SwitchRow>
+            <SettingsSwitchField
+              controlId='wechat-pay-h5-enabled'
+              checked={values.WeChatPayH5Enabled}
+              onCheckedChange={(v) => setValue('WeChatPayH5Enabled', v)}
+              label={t('Enable H5 mobile payment')}
+              description={t(
+                'Mobile browsers jump to WeChat to pay. Only works when the main switch above is on; requires H5 payment enabled in the merchant platform with the payment domain configured.'
+              )}
+              className='py-0'
+            />
+          </SwitchRow>
         </div>
         <div className='grid gap-4 sm:grid-cols-2'>
           <TextField
@@ -193,28 +224,36 @@ export function DirectPaySettingsSection(props: Props) {
 
       <div className='space-y-4'>
         <h4 className='text-sm font-semibold'>{t('Official Alipay')}</h4>
-        <div className='grid gap-4 sm:grid-cols-3'>
-          <SettingsSwitchField
-            controlId='alipay-enabled'
-            checked={values.AlipayEnabled}
-            onCheckedChange={(v) => setValue('AlipayEnabled', v)}
-            label={t('Enable 当面付 QR code payment')}
-            className='py-0'
-          />
-          <SettingsSwitchField
-            controlId='alipay-wap-enabled'
-            checked={values.AlipayWapEnabled}
-            onCheckedChange={(v) => setValue('AlipayWapEnabled', v)}
-            label={t('Enable mobile website payment')}
-            className='py-0'
-          />
-          <SettingsSwitchField
-            controlId='alipay-sandbox'
-            checked={values.AlipaySandbox}
-            onCheckedChange={(v) => setValue('AlipaySandbox', v)}
-            label={t('Sandbox environment')}
-            className='py-0'
-          />
+        <ChannelStatus
+          testId='direct-pay-status-alipay'
+          result={check?.alipay}
+          offText={t('Off — Alipay goes through epay')}
+        />
+        <div className='space-y-2'>
+          <SwitchRow>
+            <SettingsSwitchField
+              controlId='alipay-enabled'
+              checked={values.AlipayEnabled}
+              onCheckedChange={(v) => setValue('AlipayEnabled', v)}
+              label={t('Enable 当面付 QR code payment')}
+              description={t(
+                'Main switch for official Alipay. Desktop browsers pay by scanning a 当面付 QR code; when off, Alipay goes through epay.'
+              )}
+              className='py-0'
+            />
+          </SwitchRow>
+          <SwitchRow>
+            <SettingsSwitchField
+              controlId='alipay-wap-enabled'
+              checked={values.AlipayWapEnabled}
+              onCheckedChange={(v) => setValue('AlipayWapEnabled', v)}
+              label={t('Enable mobile website payment')}
+              description={t(
+                'Mobile browsers jump to Alipay to pay. Only works when the main switch above is on; requires 手机网站支付 signed on the Alipay Open Platform.'
+              )}
+              className='py-0'
+            />
+          </SwitchRow>
         </div>
         <TextField
           id='alipay-app-id'
@@ -258,7 +297,7 @@ export function DirectPaySettingsSection(props: Props) {
         </Button>
       </div>
 
-      {check && (
+      {showCheck && check && (
         <div className='space-y-2 rounded-md border p-3 text-sm'>
           <CheckLine label={t('Official WeChat Pay')} result={check.wechat} />
           <CheckLine label={t('Official Alipay')} result={check.alipay} />
@@ -272,6 +311,49 @@ export function DirectPaySettingsSection(props: Props) {
         </div>
       )}
     </SettingsSection>
+  )
+}
+
+/** One switch per row inside a dashed box, so each label clearly owns its switch. */
+function SwitchRow(props: { children: React.ReactNode }) {
+  return (
+    <div
+      data-direct-pay-switch-row=''
+      className='rounded-md border border-dashed px-3 py-2.5'
+    >
+      {props.children}
+    </div>
+  )
+}
+
+/** Saved state of a channel: off (epay), in effect, or not in effect and why. */
+function ChannelStatus(props: {
+  testId: string
+  result: CheckResult | undefined
+  offText: string
+}) {
+  const { t } = useTranslation()
+  if (!props.result) return null
+  let tone = 'text-muted-foreground'
+  let text = props.offText
+  if (props.result.effective) {
+    tone = 'text-green-600'
+    text = t('In effect')
+  } else if (props.result.enabled && props.result.missing.length > 0) {
+    tone = 'text-amber-600'
+    text = t('Not in effect — missing: {{fields}}', {
+      fields: props.result.missing.join('、'),
+    })
+  } else if (props.result.enabled) {
+    tone = 'text-amber-600'
+    text = t('Not in effect — {{reason}}', {
+      reason: props.result.message || t('payment compliance not confirmed'),
+    })
+  }
+  return (
+    <p data-testid={props.testId} className={cn('text-xs font-medium', tone)}>
+      {t('Status')}: {text}
+    </p>
   )
 }
 

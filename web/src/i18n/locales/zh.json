@@ -2639,7 +2639,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高级自定义渠道仅对 /v1/responses 且不做协议转换的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
     "For private deployments, format: https://fastgpt.run/api/openapi": "对于私有部署，格式为：https://fastgpt.run/api/openapi",
@@ -7044,7 +7044,7 @@
     "Enable H5 mobile payment": "启用 H5 手机支付",
     "Enable QR code payment": "启用扫码支付",
     "Enable mobile website payment": "启用手机网站支付",
-    "Enable 当面付 QR code payment": "启用当面付扫码",
+    "Enable 当面付 QR code payment": "启用当面付扫码支付",
     "Expires in {{time}}": "{{time}} 后过期",
     "Leave blank to keep the saved value": "已保存则留空不修改",
     "Merchant API certificate private key": "商户 API 证书私钥",
@@ -7064,9 +7064,18 @@
     "Payment successful": "支付成功",
     "Payment was not completed": "支付未完成",
     "Requires H5 payment enabled in the merchant platform with the H5 payment domain configured": "需在商户平台开通 H5 支付并配置 H5 支付域名",
-    "Sandbox environment": "沙箱环境",
     "This order has expired. Please create a new one.": "订单已过期，请重新下单。",
     "WeChat Pay public key": "微信支付公钥",
-    "WeChat Pay public key ID": "微信支付公钥 ID"
+    "WeChat Pay public key ID": "微信支付公钥 ID",
+    "Off — WeChat Pay goes through epay": "未开启 — 微信支付走易支付",
+    "Off — Alipay goes through epay": "未开启 — 支付宝走易支付",
+    "Main switch for official WeChat Pay. Desktop browsers pay by scanning a Native QR code; when off, WeChat Pay goes through epay.": "官方微信支付总开关。电脑端用 Native 二维码扫码支付；关闭时微信支付走易支付。",
+    "Mobile browsers jump to WeChat to pay. Only works when the main switch above is on; requires H5 payment enabled in the merchant platform with the payment domain configured.": "手机浏览器跳转微信完成支付。需先打开上面的总开关；并需在商户平台开通 H5 支付、配置支付域名。",
+    "Main switch for official Alipay. Desktop browsers pay by scanning a 当面付 QR code; when off, Alipay goes through epay.": "官方支付宝总开关。电脑端用当面付二维码扫码支付；关闭时支付宝走易支付。",
+    "Mobile browsers jump to Alipay to pay. Only works when the main switch above is on; requires 手机网站支付 signed on the Alipay Open Platform.": "手机浏览器跳转支付宝完成支付。需先打开上面的总开关；并需在支付宝开放平台签约「手机网站支付」。",
+    "In effect": "已生效",
+    "Not in effect — missing: {{fields}}": "未生效 — 缺少：{{fields}}",
+    "Not in effect — {{reason}}": "未生效 — {{reason}}",
+    "payment compliance not confirmed": "未勾选支付合规确认"
   }
 }
