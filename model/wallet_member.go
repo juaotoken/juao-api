@@ -550,6 +550,27 @@ func SetWalletCompanyName(userId int, name string) error {
 	return nil
 }
 
+// WalletAvailableQuota 返回 userId 实际还能花的额度：普通账号与主账号是自己的钱包余额；
+// 共享钱包成员是共享余额与自身剩余额度（累计、本期）中的最小值。
+func WalletAvailableQuota(userId int) (int, error) {
+	quota, err := GetUserQuota(userId, false)
+	if err != nil || WalletUserId(userId) == userId {
+		return quota, err
+	}
+	member, err := GetWalletMember(userId)
+	if err != nil || member == nil {
+		return quota, err
+	}
+	available := int64(quota)
+	if member.TotalRemaining >= 0 {
+		available = min(available, member.TotalRemaining)
+	}
+	if member.PeriodRemaining >= 0 {
+		available = min(available, member.PeriodRemaining)
+	}
+	return int(available), nil
+}
+
 // CountWalletMembers 返回主账号名下的成员数。
 func CountWalletMembers(ownerId int) (int64, error) {
 	var count int64
