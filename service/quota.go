@@ -88,15 +88,6 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 	if relayInfo.UsePrice {
 		return nil
 	}
-	userQuota, err := model.GetUserQuota(relayInfo.UserId, false)
-	if err != nil {
-		return err
-	}
-
-	token, err := model.GetTokenByKey(strings.TrimPrefix(relayInfo.TokenKey, "sk-"), false)
-	if err != nil {
-		return err
-	}
 
 	modelName := relayInfo.OriginModelName
 	textInputTokens := usage.InputTokenDetails.TextTokens
@@ -137,8 +128,19 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 	quota, clamp := calculateAudioQuota(quotaInfo)
 	noteQuotaClamp(relayInfo, clamp)
 
-	if userQuota < quota {
-		return fmt.Errorf("user quota is not enough, user quota: %s, need quota: %s", logger.FormatQuota(userQuota), logger.FormatQuota(quota))
+	// 钱包余额与共享钱包成员上限都要在扣费前检查（成员上限用尽时，即便本次为 0 也拒绝）
+	charge, err := model.CheckWalletSpend(relayInfo.UserId, quota)
+	if errors.Is(err, model.ErrWalletBalanceInsufficient) {
+		return fmt.Errorf("user quota is not enough, need quota: %s", logger.FormatQuota(quota))
+	}
+	if err != nil {
+		return err
+	}
+	relayInfo.WalletUserId, relayInfo.WalletChargedAt = charge.PayerId, charge.ChargedAt
+
+	token, err := model.GetTokenByKey(strings.TrimPrefix(relayInfo.TokenKey, "sk-"), false)
+	if err != nil {
+		return err
 	}
 
 	if !token.UnlimitedQuota && token.RemainQuota < quota {
@@ -438,7 +440,7 @@ func postConsumeQuotaWithResult(relayInfo *relaycommon.RelayInfo, quota int, pre
 		}
 	} else {
 		// Wallet
-		err = model.ChargeWalletQuota(relayInfo.UserId, relayInfo.WalletUserId, quota)
+		err = model.WalletCharge{UserId: relayInfo.UserId, PayerId: relayInfo.WalletUserId, ChargedAt: relayInfo.WalletChargedAt}.Charge(quota)
 		if err != nil {
 			return result, err
 		}

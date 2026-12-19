@@ -452,3 +452,206 @@ func TestWalletCompanyNameRulesAndSearch(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, total)
 }
+
+// ---- review fixes ----
+
+func TestWalletChargeKeepsPayerAndPeriodSnapshot(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	day1 := time.Date(2026, 12, 18, 23, 59, 0, 0, walletLocation)
+	setWalletTestNow(t, day1)
+
+	owner, member := bindTestMember(t, 1000, 0, WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodDay, PeriodLimit: 500})
+
+	charge := NewWalletCharge(member.Id)
+	assert.Equal(t, owner.Id, charge.PayerId)
+	reserved, err := charge.Reserve(100)
+	require.NoError(t, err)
+	require.True(t, reserved)
+
+	// 跨天后另一笔请求把周期滚到第二天
+	setWalletTestNow(t, day1.Add(2*time.Minute))
+	reserved, err = NewWalletCharge(member.Id).Reserve(10)
+	require.NoError(t, err)
+	require.True(t, reserved)
+
+	// 昨天那笔多退 80、又补扣 30：只调整累计用量，不碰今天的周期用量
+	require.NoError(t, charge.Charge(-80))
+	require.NoError(t, charge.Charge(30))
+	m := getWalletMemberFromDB(t, member.Id)
+	assert.EqualValues(t, 10, m.PeriodUsed)
+	assert.EqualValues(t, 100+10-80+30, m.TotalUsed)
+	assert.Equal(t, 1000-100-10+80-30, getUserQuotaFromDB(t, owner.Id))
+}
+
+func TestWalletChargeRefundAfterUnbindGoesToOriginalPayer(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	owner, member := bindTestMember(t, 1000, 0, unlimitedWalletLimits())
+	charge := NewWalletCharge(member.Id)
+	reserved, err := charge.Reserve(300)
+	require.NoError(t, err)
+	require.True(t, reserved)
+	require.NoError(t, UnbindWalletMember(member.Id))
+
+	require.NoError(t, charge.Charge(-300))
+	assert.Equal(t, 1000, getUserQuotaFromDB(t, owner.Id))
+	assert.Equal(t, 0, getUserQuotaFromDB(t, member.Id))
+}
+
+func TestReserveWalletQuotaZeroRejectsExhaustedMember(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	setWalletTestNow(t, time.Date(2026, 12, 18, 10, 0, 0, 0, walletLocation))
+
+	_, member := bindTestMember(t, 1000, 0, WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodDay, PeriodLimit: 100})
+	reserved, err := ReserveWalletQuota(member.Id, 0)
+	require.NoError(t, err)
+	assert.True(t, reserved, "a member with room left passes a zero estimate")
+
+	require.NoError(t, ChargeWalletQuota(member.Id, 0, 100))
+	reserved, err = ReserveWalletQuota(member.Id, 0)
+	assert.False(t, reserved)
+	var limitErr *WalletLimitError
+	require.ErrorAs(t, err, &limitErr)
+	assert.Equal(t, WalletLimitDay, limitErr.Kind)
+}
+
+func TestCheckWalletSpendEnforcesBalanceAndLimits(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	setWalletTestNow(t, time.Date(2026, 12, 18, 10, 0, 0, 0, walletLocation))
+
+	owner, member := bindTestMember(t, 1000, 0, WalletMemberLimits{TotalLimit: 300, PeriodType: WalletPeriodNone, PeriodLimit: -1})
+
+	charge, err := CheckWalletSpend(member.Id, 200)
+	require.NoError(t, err)
+	assert.Equal(t, owner.Id, charge.PayerId)
+
+	_, err = CheckWalletSpend(member.Id, 301)
+	var limitErr *WalletLimitError
+	require.ErrorAs(t, err, &limitErr)
+	assert.Equal(t, WalletLimitTotal, limitErr.Kind)
+
+	_, err = CheckWalletSpend(owner.Id, 1001)
+	assert.ErrorIs(t, err, ErrWalletBalanceInsufficient)
+	assert.Equal(t, 1000, getUserQuotaFromDB(t, owner.Id), "checking never charges")
+}
+
+func TestReserveWalletQuotaDeniesMemberWithoutLimitRow(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	owner := createReserveTestUser(t, 1000)
+	member := createReserveTestUser(t, 0)
+	// 不一致状态：users.wallet_user_id 指向主账号，但 wallet_members 没有记录
+	require.NoError(t, DB.Model(&User{}).Where("id = ?", member.Id).Update("wallet_user_id", owner.Id).Error)
+
+	reserved, err := ReserveWalletQuota(member.Id, 10)
+	assert.False(t, reserved)
+	assert.ErrorIs(t, err, ErrWalletMemberNotFound)
+	assert.Equal(t, 1000, getUserQuotaFromDB(t, owner.Id))
+}
+
+func TestBindAndUnbindBumpMemberAuthVersion(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	owner := createReserveTestUser(t, 0)
+	member := createReserveTestUser(t, 0)
+	version := func() int64 {
+		var u User
+		require.NoError(t, DB.Select("auth_version").First(&u, member.Id).Error)
+		return u.AuthVersion
+	}
+	before := version()
+	require.NoError(t, BindWalletMember(member.Id, owner.Id, unlimitedWalletLimits()))
+	afterBind := version()
+	assert.Greater(t, afterBind, before)
+	require.NoError(t, UnbindWalletMember(member.Id))
+	assert.Greater(t, version(), afterBind)
+}
+
+func TestDeletingWalletLinkedUsersIsRejected(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	owner, member := bindTestMember(t, 0, 0, unlimitedWalletLimits())
+	assert.ErrorIs(t, DeleteUserById(owner.Id), ErrWalletUserLinked)
+	assert.ErrorIs(t, DeleteUserById(member.Id), ErrWalletUserLinked)
+	assert.ErrorIs(t, HardDeleteUserById(owner.Id), ErrWalletUserLinked)
+	assert.ErrorIs(t, HardDeleteUserById(member.Id), ErrWalletUserLinked)
+
+	require.NoError(t, UnbindWalletMember(member.Id))
+	require.NoError(t, HardDeleteUserById(member.Id))
+	require.NoError(t, DeleteUserById(owner.Id))
+}
+
+func TestBatchUpdatedQuotaLandsOnSharedWallet(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	owner := createReserveTestUser(t, 1000)
+	member := createReserveTestUser(t, 500)
+	// 绑定前已记入批量队列、尚未落库的成员扣费
+	addNewRecord(BatchUpdateTypeUserQuota, member.Id, -100)
+	require.NoError(t, BindWalletMember(member.Id, owner.Id, unlimitedWalletLimits()))
+
+	batchUpdate()
+	assert.Equal(t, 1000+500-100, getUserQuotaFromDB(t, owner.Id))
+	assert.Equal(t, 0, getUserQuotaFromDB(t, member.Id))
+}
+
+func TestWalletUsageSummaryHidesUsageBeforeBindingWithinTheHour(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	bindTime := time.Date(2026, 12, 10, 12, 20, 0, 0, walletLocation)
+	setWalletTestNow(t, bindTime)
+	owner, member := bindTestMember(t, 0, 0, unlimitedWalletLimits())
+
+	hour := time.Date(2026, 12, 10, 12, 0, 0, 0, walletLocation)
+	require.NoError(t, DB.Create(&[]QuotaData{
+		// 绑定当小时的汇总行包含绑定前的消费，不能直接用
+		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: hour.Unix(), Count: 2, Quota: 140, TokenUsed: 14},
+		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: hour.Add(time.Hour).Unix(), Count: 1, Quota: 60, TokenUsed: 6},
+	}).Error)
+	require.NoError(t, LOG_DB.Create(&[]Log{
+		{UserId: member.Id, Username: member.Username, Type: LogTypeConsume, ModelName: "m1", Quota: 100, PromptTokens: 7, CompletionTokens: 3, CreatedAt: bindTime.Add(-10 * time.Minute).Unix()},
+		{UserId: member.Id, Username: member.Username, Type: LogTypeConsume, ModelName: "m1", Quota: 40, PromptTokens: 3, CompletionTokens: 1, CreatedAt: bindTime.Add(10 * time.Minute).Unix()},
+	}).Error)
+
+	start := time.Date(2026, 12, 10, 0, 0, 0, 0, walletLocation).Unix()
+	end := time.Date(2026, 12, 11, 0, 0, 0, 0, walletLocation).Unix()
+	items, err := GetWalletMemberUsageSummary(owner.Id, member.Id, start, end, WalletPeriodDay)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	assert.EqualValues(t, 40+60, items[0].Quota)
+	assert.EqualValues(t, 1+1, items[0].Requests)
+	assert.EqualValues(t, 4+6, items[0].Tokens)
+	assert.Equal(t, member.Username, items[0].Username)
+}
+
+func TestSearchUsersFiltersAreCaseInsensitive(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+
+	owner, member := bindTestMember(t, 0, 0, unlimitedWalletLimits())
+	require.NoError(t, SetWalletCompanyName(owner.Id, "ACME Corp"))
+	require.NoError(t, DB.Model(&User{}).Where("id = ?", owner.Id).Updates(map[string]any{"remark": "East Region", "group": "VIP_Gold"}).Error)
+
+	_, total, err := SearchUsers("", "", "", "acme", nil, nil, 0, 20, NewUserSortOptions("id", "asc"))
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, total, "owner and member")
+	_, total, err = SearchUsers("", "", "east region", "", nil, nil, 0, 20, NewUserSortOptions("id", "asc"))
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, total)
+	_, total, err = SearchUsers("", "vip_gold", "", "", nil, nil, 0, 20, NewUserSortOptions("id", "asc"))
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, total)
+	_, total, err = SearchUsers("", "vip%", "", "", nil, nil, 0, 20, NewUserSortOptions("id", "asc"))
+	require.NoError(t, err)
+	assert.Zero(t, total, "% is still matched literally")
+	_ = member
+}

@@ -105,7 +105,7 @@ func batchUpdate() {
 		}
 	}
 
-	userQuotaStore := stores[BatchUpdateTypeUserQuota]
+	userQuotaStore := walletKeyedQuotaDeltas(stores[BatchUpdateTypeUserQuota])
 	usedQuotaStore := stores[BatchUpdateTypeUsedQuota]
 	requestCountStore := stores[BatchUpdateTypeRequestCount]
 
@@ -123,6 +123,28 @@ func batchUpdate() {
 		updateUserQuotaUsedQuotaAndRequestCount(key, userQuotaStore[key], usedQuotaStore[key], requestCountStore[key])
 	}
 	common.SysLog("batch update finished")
+}
+
+// walletKeyedQuotaDeltas 把待落库的余额增量按落库时的钱包账号重新归集：
+// 成员在绑定前记入队列、尚未落库的扣费落到主账号钱包，避免绑定时转走的
+// 数据库余额与成员缓存余额之间的差额留在成员身上。改记到主账号的增量同步
+// 进主账号的缓存余额（成员缓存已在绑定时清除）。
+func walletKeyedQuotaDeltas(store map[int]int) map[int]int {
+	keyed := make(map[int]int, len(store))
+	for id, delta := range store {
+		walletId, err := walletUserIdTx(DB, id)
+		if err != nil {
+			common.SysLog(fmt.Sprintf("failed to resolve wallet for batched quota of user %d: %v", id, err))
+			walletId = id
+		}
+		keyed[walletId] += delta
+		if walletId != id {
+			if err := cacheIncrUserQuota(walletId, int64(delta)); err != nil {
+				common.SysLog(fmt.Sprintf("failed to sync batched quota to shared wallet %d cache: %v", walletId, err))
+			}
+		}
+	}
+	return keyed
 }
 
 func RecordExist(err error) (bool, error) {

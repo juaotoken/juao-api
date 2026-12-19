@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -210,20 +211,11 @@ func RelaySwapFace(c *gin.Context, info *relaycommon.RelayInfo) *dto.MidjourneyR
 		}
 	}
 
-	userQuota, err := model.GetUserQuota(info.UserId, false)
+	charge, err := model.CheckWalletSpend(info.UserId, priceData.Quota)
 	if err != nil {
-		return &dto.MidjourneyResponse{
-			Code:        4,
-			Description: err.Error(),
-		}
+		return midjourneyWalletSpendResponse(err)
 	}
-
-	if userQuota-priceData.Quota < 0 {
-		return &dto.MidjourneyResponse{
-			Code:        4,
-			Description: "quota_not_enough",
-		}
-	}
+	info.WalletUserId, info.WalletChargedAt = charge.PayerId, charge.ChargedAt
 	requestURL := getMjRequestPath(c.Request.URL.String())
 	baseURL := c.GetString("base_url")
 	fullRequestURL := fmt.Sprintf("%s%s", baseURL, requestURL)
@@ -529,19 +521,12 @@ func RelayMidjourneySubmit(c *gin.Context, relayInfo *relaycommon.RelayInfo) *dt
 		}
 	}
 
-	userQuota, err := model.GetUserQuota(relayInfo.UserId, false)
-	if err != nil {
-		return &dto.MidjourneyResponse{
-			Code:        4,
-			Description: err.Error(),
+	if consumeQuota {
+		charge, err := model.CheckWalletSpend(relayInfo.UserId, priceData.Quota)
+		if err != nil {
+			return midjourneyWalletSpendResponse(err)
 		}
-	}
-
-	if consumeQuota && userQuota-priceData.Quota < 0 {
-		return &dto.MidjourneyResponse{
-			Code:        4,
-			Description: "quota_not_enough",
-		}
+		relayInfo.WalletUserId, relayInfo.WalletChargedAt = charge.PayerId, charge.ChargedAt
 	}
 
 	service.RequestPolicy(c).BeginAttempt(&model.Channel{Id: c.GetInt("channel_id")}, relayInfo.UsingGroup)
@@ -712,4 +697,14 @@ func getMjRequestPath(path string) string {
 		requestURL = "/mj/" + urls[1]
 	}
 	return requestURL
+}
+
+// midjourneyWalletSpendResponse 把钱包检查失败转换为 Midjourney 接口的错误响应：
+// 余额不足沿用 quota_not_enough，共享钱包成员超出上限返回上限说明。
+func midjourneyWalletSpendResponse(err error) *dto.MidjourneyResponse {
+	description := err.Error()
+	if errors.Is(err, model.ErrWalletBalanceInsufficient) {
+		description = "quota_not_enough"
+	}
+	return &dto.MidjourneyResponse{Code: 4, Description: description}
 }

@@ -32,42 +32,41 @@ type FundingSource interface {
 // 使 wallet_first 等计费偏好可以回退到订阅。
 var ErrInsufficientWalletQuota = errors.New("wallet quota insufficient")
 
+// WalletFunding 的预扣、结算、退款都按创建时的同一份钱包快照执行：
+// 请求进行中解绑或跨天/跨月，钱仍退回原付款钱包，成员用量记回原周期。
 type WalletFunding struct {
-	userId   int
+	charge   model.WalletCharge
 	consumed int // 实际预扣的用户额度
 }
 
 func (w *WalletFunding) Source() string { return BillingSourceWallet }
 
+// PreConsume 预扣 amount。共享钱包成员预扣估算为 0 时也会检查上限是否已用尽。
 func (w *WalletFunding) PreConsume(amount int) error {
-	if amount <= 0 {
-		return nil
-	}
-	reserved, err := model.ReserveWalletQuota(w.userId, amount)
+	reserved, err := w.charge.Reserve(max(amount, 0))
 	if err != nil {
 		return err
 	}
 	if !reserved {
 		return ErrInsufficientWalletQuota
 	}
-	w.consumed = amount
+	if amount > 0 {
+		w.consumed = amount
+	}
 	return nil
 }
 
 func (w *WalletFunding) Settle(delta int) error {
-	if delta == 0 {
-		return nil
-	}
-	return model.ChargeWalletQuota(w.userId, 0, delta)
+	return w.charge.Charge(delta)
 }
 
 func (w *WalletFunding) Refund() error {
 	if w.consumed <= 0 {
 		return nil
 	}
-	// ChargeWalletQuota 是 quota += N 的非幂等操作，不能重试，否则会多退额度。
+	// Charge 是 quota += N 的非幂等操作，不能重试，否则会多退额度。
 	// 订阅的 RefundSubscriptionPreConsume 有 requestId 幂等保护所以可以重试。
-	return model.ChargeWalletQuota(w.userId, 0, -w.consumed)
+	return w.charge.Charge(-w.consumed)
 }
 
 // ---------------------------------------------------------------------------

@@ -973,6 +973,10 @@ func DeleteSelf(c *gin.Context) {
 			common.ApiErrorI18n(c, i18n.MsgUserCannotDeleteRootUser)
 			return
 		}
+		if errors.Is(err, model.ErrWalletUserLinked) {
+			common.ApiErrorMsg(c, err.Error())
+			return
+		}
 		writeSecurityOperationError(c, err)
 		return
 	}

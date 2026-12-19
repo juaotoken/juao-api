@@ -488,17 +488,19 @@ func SearchUsers(keyword string, group string, remark string, company string, ro
 
 	query = query.Where("("+likeCondition+")", likeArgs...)
 	likeEscaper := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
+	// 分组、备注、公司名称都是不区分大小写的子串匹配（三种数据库一致），
+	// 输入里的 % 和 _ 按字面匹配。
 	if group = strings.TrimSpace(group); group != "" {
-		query = query.Where(commonGroupCol+" LIKE ? ESCAPE '!'", "%"+likeEscaper.Replace(group)+"%")
+		query = query.Where("LOWER("+commonGroupCol+") LIKE LOWER(?) ESCAPE '!'", "%"+likeEscaper.Replace(group)+"%")
 	}
 	if remark = strings.TrimSpace(remark); remark != "" {
-		query = query.Where("remark LIKE ? ESCAPE '!'", "%"+likeEscaper.Replace(remark)+"%")
+		query = query.Where("LOWER(remark) LIKE LOWER(?) ESCAPE '!'", "%"+likeEscaper.Replace(remark)+"%")
 	}
 	// 公司名称：匹配付费主账号本身，以及共享其钱包的成员
 	if company = strings.TrimSpace(company); company != "" {
 		pattern := "%" + likeEscaper.Replace(company) + "%"
-		owners := tx.Model(&User{}).Select("id").Where("company_name LIKE ? ESCAPE '!'", pattern)
-		query = query.Where("(company_name LIKE ? ESCAPE '!' OR wallet_user_id IN (?))", pattern, owners)
+		owners := tx.Model(&User{}).Select("id").Where("LOWER(company_name) LIKE LOWER(?) ESCAPE '!'", pattern)
+		query = query.Where("(LOWER(company_name) LIKE LOWER(?) ESCAPE '!' OR wallet_user_id IN (?))", pattern, owners)
 	}
 	if role != nil {
 		query = query.Where("role = ?", *role)
@@ -998,6 +1000,11 @@ func (user *User) delete(identity *AuthSessionIdentity) error {
 	if user.Id == 0 {
 		return errors.New("id 为空！")
 	}
+	if linked, err := walletLinked(DB, user.Id); err != nil {
+		return err
+	} else if linked {
+		return ErrWalletUserLinked
+	}
 	var nextAuthVersion int64
 	if err := DB.Transaction(func(tx *gorm.DB) error {
 		if identity != nil {
@@ -1033,6 +1040,11 @@ func (user *User) delete(identity *AuthSessionIdentity) error {
 func (user *User) HardDelete() error {
 	if user.Id == 0 {
 		return errors.New("id 为空！")
+	}
+	if linked, err := walletLinked(DB, user.Id); err != nil {
+		return err
+	} else if linked {
+		return ErrWalletUserLinked
 	}
 	var tokens []Token
 	var deletedAuthVersion int64
@@ -1274,8 +1286,13 @@ func ValidateAccessToken(token string) (*User, error) {
 }
 
 // GetUserQuota gets quota from Redis first, falls back to DB if needed
+// 共享钱包成员解析到主账号的钱包。
 func GetUserQuota(id int, fromDB bool) (quota int, err error) {
-	id = WalletUserId(id)
+	return getWalletQuota(WalletUserId(id), fromDB)
+}
+
+// getWalletQuota 读取已解析好的钱包账号余额，不再做共享钱包解析。
+func getWalletQuota(id int, fromDB bool) (quota int, err error) {
 	if !fromDB && common.RedisEnabled {
 		return getUserQuotaCache(id)
 	}
@@ -1363,8 +1380,13 @@ func GetUserSetting(id int, fromDB bool) (settingMap dto.UserSetting, err error)
 	return userBase.GetSetting(), nil
 }
 
+// 共享钱包成员解析到主账号的钱包。
 func IncreaseUserQuota(id int, quota int, db bool) (err error) {
-	id = WalletUserId(id)
+	return increaseWalletQuota(WalletUserId(id), quota, db)
+}
+
+// increaseWalletQuota 给已解析好的钱包账号加额度，不再做共享钱包解析。
+func increaseWalletQuota(id int, quota int, db bool) (err error) {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}
@@ -1411,8 +1433,13 @@ func increaseUserQuota(id int, quota int) (err error) {
 	return ErrWalletQuotaLimitExceeded
 }
 
+// 共享钱包成员解析到主账号的钱包。
 func DecreaseUserQuota(id int, quota int, db bool) (err error) {
-	id = WalletUserId(id)
+	return decreaseWalletQuota(WalletUserId(id), quota, db)
+}
+
+// decreaseWalletQuota 扣减已解析好的钱包账号额度，不再做共享钱包解析。
+func decreaseWalletQuota(id int, quota int, db bool) (err error) {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}

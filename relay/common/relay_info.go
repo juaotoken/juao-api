@@ -146,6 +146,9 @@ type RelayInfo struct {
 	// WalletUserId is the wallet that pays for this request: the shared-wallet
 	// owner for a member, otherwise UserId. Set when wallet billing is chosen.
 	WalletUserId int
+	// WalletChargedAt is when the wallet charge was snapshotted (Unix seconds);
+	// settlement and refunds count a member's usage against that period.
+	WalletChargedAt int64
 	// SubscriptionId is the user_subscriptions.id used when BillingSource == "subscription"
 	SubscriptionId int
 	// SubscriptionPreConsumed is the amount pre-consumed on subscription item (quota units or 1)

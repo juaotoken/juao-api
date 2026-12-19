@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relaykitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	kittypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/types"
@@ -2244,4 +2245,89 @@ func TestRefundTaskQuotaUsesPayerSnapshotAfterUnbind(t *testing.T) {
 	assert.True(t, RefundTaskQuota(ctx, task, "task failed"))
 	assert.Equal(t, 13_000, getUserQuota(t, ownerID))
 	assert.Zero(t, getUserQuota(t, memberID))
+}
+
+func TestBillingSessionRefundAfterUnbindGoesToOriginalPayer(t *testing.T) {
+	truncate(t)
+	const ownerID, memberID = 831, 832
+	seedSharedWallet(t, ownerID, memberID, 10_000, model.WalletMemberLimits{TotalLimit: -1, PeriodType: model.WalletPeriodNone, PeriodLimit: -1})
+
+	session, apiErr := NewBillingSession(newSharedWalletContext(), &relaycommon.RelayInfo{UserId: memberID, IsPlayground: true, TokenUnlimited: true}, 300)
+	require.Nil(t, apiErr)
+	require.Equal(t, 9_700, getUserQuota(t, ownerID))
+	require.NoError(t, model.UnbindWalletMember(memberID))
+
+	require.NoError(t, session.funding.Refund())
+	assert.Equal(t, 10_000, getUserQuota(t, ownerID), "the owner who paid gets the refund")
+	assert.Zero(t, getUserQuota(t, memberID))
+}
+
+func TestBillingSessionSettleAfterUnbindChargesOriginalPayer(t *testing.T) {
+	truncate(t)
+	const ownerID, memberID = 841, 842
+	seedSharedWallet(t, ownerID, memberID, 10_000, model.WalletMemberLimits{TotalLimit: -1, PeriodType: model.WalletPeriodNone, PeriodLimit: -1})
+
+	session, apiErr := NewBillingSession(newSharedWalletContext(), &relaycommon.RelayInfo{UserId: memberID, IsPlayground: true, TokenUnlimited: true}, 300)
+	require.Nil(t, apiErr)
+	require.NoError(t, model.UnbindWalletMember(memberID))
+
+	require.NoError(t, session.Settle(100))
+	assert.Equal(t, 9_900, getUserQuota(t, ownerID))
+	assert.Zero(t, getUserQuota(t, memberID))
+}
+
+func TestBillingSessionRejectsExhaustedMemberWithZeroEstimate(t *testing.T) {
+	truncate(t)
+	const ownerID, memberID = 851, 852
+	seedSharedWallet(t, ownerID, memberID, 10_000, model.WalletMemberLimits{TotalLimit: 100, PeriodType: model.WalletPeriodNone, PeriodLimit: -1})
+	require.NoError(t, model.ChargeWalletQuota(memberID, 0, 100))
+
+	_, apiErr := NewBillingSession(newSharedWalletContext(), &relaycommon.RelayInfo{UserId: memberID, IsPlayground: true, TokenUnlimited: true}, 0)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, kittypes.ErrorCodeInsufficientUserQuota, apiErr.GetErrorCode())
+}
+
+func TestMidjourneyRefundAfterUnbindGoesToOriginalPayer(t *testing.T) {
+	truncate(t)
+	ctx := context.Background()
+	const ownerID, memberID, channelID = 861, 862, 861
+	seedSharedWallet(t, ownerID, memberID, 10_000, model.WalletMemberLimits{TotalLimit: -1, PeriodType: model.WalletPeriodNone, PeriodLimit: -1})
+	seedChannel(t, channelID)
+
+	relayInfo := &relaycommon.RelayInfo{UserId: memberID, UsingGroup: "default", IsPlayground: true}
+	charge, err := model.CheckWalletSpend(memberID, 3_000)
+	require.NoError(t, err)
+	relayInfo.WalletUserId, relayInfo.WalletChargedAt = charge.PayerId, charge.ChargedAt
+	task := &model.Midjourney{UserId: memberID, Action: "IMAGINE", MjId: "mj-shared-wallet", ChannelId: channelID, Progress: "0%"}
+	prepared, err := PrepareMidjourneyTaskBilling(relayInfo, task, 3_000, true)
+	require.NoError(t, err)
+	require.NoError(t, task.Insert())
+	billed, err := SettleMidjourneyTaskBilling(relayInfo, task, prepared)
+	require.NoError(t, err)
+	require.True(t, billed)
+	require.Equal(t, 7_000, getUserQuota(t, ownerID))
+	assert.Equal(t, ownerID, getMidjourneyTask(t, task.Id).WalletUserId)
+
+	require.NoError(t, model.UnbindWalletMember(memberID))
+	reloaded := getMidjourneyTask(t, task.Id)
+	assert.True(t, RefundMidjourneyQuota(ctx, &reloaded, "failed"))
+	assert.Equal(t, 10_000, getUserQuota(t, ownerID))
+	assert.Zero(t, getUserQuota(t, memberID))
+}
+
+func TestPreWssConsumeQuotaRejectsExhaustedMember(t *testing.T) {
+	truncate(t)
+	const ownerID, memberID = 871, 872
+	seedSharedWallet(t, ownerID, memberID, 10_000, model.WalletMemberLimits{TotalLimit: 100, PeriodType: model.WalletPeriodNone, PeriodLimit: -1})
+	seedToken(t, 871, memberID, "sk-wss-member", 0)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", 871).Update("unlimited_quota", true).Error)
+	require.NoError(t, model.ChargeWalletQuota(memberID, 0, 100))
+
+	c := newSharedWalletContext()
+	info := &relaycommon.RelayInfo{UserId: memberID, TokenId: 871, TokenKey: "sk-wss-member", UsingGroup: "default", OriginModelName: "gpt-4o-realtime-preview"}
+	err := PreWssConsumeQuota(c, info, &relaykitdto.RealtimeUsage{})
+	require.Error(t, err)
+	var limitErr *model.WalletLimitError
+	assert.ErrorAs(t, err, &limitErr)
+	assert.Equal(t, 9_900, getUserQuota(t, ownerID), "nothing charged")
 }

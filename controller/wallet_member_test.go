@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -196,11 +198,12 @@ func TestSharedWalletUsageSummaryEndpoint(t *testing.T) {
 
 	hour := time.Now().Truncate(time.Hour).Unix()
 	require.NoError(t, db.Create(&[]model.QuotaData{
-		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: hour, Count: 3, Quota: 300, TokenUsed: 30, TokenID: 7, ChannelID: 9},
+		// 绑定之后的整小时（绑定当小时改按日志统计）
+		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: hour + 3600, Count: 3, Quota: 300, TokenUsed: 30, TokenID: 7, ChannelID: 9},
 		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: hour - 30*86400, Count: 1, Quota: 100},
 	}).Error)
 
-	target := fmt.Sprintf("/api/user/wallet-members/usage?start=%d&end=%d&granularity=day", hour-86400, hour+3600)
+	target := fmt.Sprintf("/api/user/wallet-members/usage?start=%d&end=%d&granularity=day", hour-86400, hour+7200)
 	resp := performWalletRequest(t, GetWalletMemberUsage, http.MethodGet, target, "", owner.Id, common.RoleCommonUser, nil)
 	require.Equal(t, true, resp["success"], resp["message"])
 	items := resp["data"].([]any)
@@ -275,4 +278,103 @@ func TestSharedWalletCompanyNameAndSearch(t *testing.T) {
 	require.NoError(t, err)
 	shared := buildSelfUserData(memberRow)["shared_wallet"].(*model.WalletMemberView)
 	assert.Equal(t, "钜敖_100%", shared.OwnerCompany)
+}
+
+// 评审修复项里依赖数据库方言的部分：周期快照 SQL、LOWER LIKE、Midjourney 新列、
+// 绑定当小时按日志汇总、删除保护。用 TEST_MANAGE_USER_DIALECT=mysql|postgres 在真实库上跑。
+func TestSharedWalletReviewFixesOnDatabase(t *testing.T) {
+	db := setupWalletTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Midjourney{}, &model.Channel{}))
+	owner := createWalletTestUser(t, db, "rf-owner", 10_000)
+	member := createWalletTestUser(t, db, "rf-member", 0)
+	require.NoError(t, model.BindWalletMember(member.Id, owner.Id, model.WalletMemberLimits{TotalLimit: -1, PeriodType: model.WalletPeriodDay, PeriodLimit: 1_000}))
+
+	t.Run("period snapshot", func(t *testing.T) {
+		charge := model.NewWalletCharge(member.Id)
+		reserved, err := charge.Reserve(60)
+		require.NoError(t, err)
+		require.True(t, reserved)
+		// 模拟已进入下一个周期：行上的周期起点晚于快照所属周期
+		later := time.Now().Add(72 * time.Hour).Unix()
+		require.NoError(t, db.Model(&model.WalletMember{}).Where("user_id = ?", member.Id).
+			Updates(map[string]any{"period_start": later, "period_used": 5}).Error)
+		require.NoError(t, charge.Charge(-50))
+		require.NoError(t, charge.Charge(20))
+		var row model.WalletMember
+		require.NoError(t, db.First(&row, "user_id = ?", member.Id).Error)
+		assert.EqualValues(t, 5, row.PeriodUsed, "late settlement of the old period leaves the new period alone")
+		assert.EqualValues(t, 30, row.TotalUsed)
+
+		// 行上周期过期时，按当前时间的补扣会把周期滚到今天
+		yesterday := time.Now().Add(-48 * time.Hour).Unix()
+		require.NoError(t, db.Model(&model.WalletMember{}).Where("user_id = ?", member.Id).Update("period_start", yesterday).Error)
+		require.NoError(t, model.ChargeWalletQuota(member.Id, 0, 15))
+		require.NoError(t, db.First(&row, "user_id = ?", member.Id).Error)
+		assert.EqualValues(t, 15, row.PeriodUsed)
+		assert.Greater(t, row.PeriodStart, yesterday)
+		assert.Equal(t, 10_000-60+50-20-15, walletUserQuota(t, db, owner.Id))
+	})
+
+	t.Run("midjourney payer snapshot", func(t *testing.T) {
+		require.NoError(t, db.Create(&model.Channel{Id: 9101, Name: "mj", Key: "k", Status: common.ChannelStatusEnabled}).Error)
+		charge, err := model.CheckWalletSpend(member.Id, 300)
+		require.NoError(t, err)
+		task := &model.Midjourney{UserId: member.Id, Action: "IMAGINE", MjId: "rf-mj", ChannelId: 9101, Progress: "0%",
+			Quota: 300, BillingChannelId: 9101, WalletUserId: charge.PayerId, WalletChargedAt: charge.ChargedAt}
+		require.NoError(t, task.Insert())
+		require.NoError(t, charge.Charge(300))
+		var stored model.Midjourney
+		require.NoError(t, db.First(&stored, task.Id).Error)
+		assert.Equal(t, owner.Id, stored.WalletUserId)
+		assert.Equal(t, charge.ChargedAt, stored.WalletChargedAt)
+
+		before := walletUserQuota(t, db, owner.Id)
+		require.NoError(t, model.UnbindWalletMember(member.Id))
+		assert.True(t, service.RefundMidjourneyQuota(context.Background(), &stored, "failed"))
+		assert.Equal(t, before+300, walletUserQuota(t, db, owner.Id))
+		assert.Zero(t, walletUserQuota(t, db, member.Id))
+		require.NoError(t, model.BindWalletMember(member.Id, owner.Id, model.WalletMemberLimits{TotalLimit: -1, PeriodType: model.WalletPeriodNone, PeriodLimit: -1}))
+	})
+
+	t.Run("binding hour uses logs", func(t *testing.T) {
+		var row model.WalletMember
+		require.NoError(t, db.First(&row, "user_id = ?", member.Id).Error)
+		if row.CreatedAt%3600 == 0 {
+			t.Skip("bound exactly on the hour; nothing to split")
+		}
+		hour := row.CreatedAt - row.CreatedAt%3600
+		require.NoError(t, db.Create(&model.QuotaData{UserID: member.Id, Username: member.Username, ModelName: "rf-model", CreatedAt: hour, Count: 9, Quota: 900, TokenUsed: 90}).Error)
+		require.NoError(t, model.LOG_DB.Create(&[]model.Log{
+			{UserId: member.Id, Username: member.Username, Type: model.LogTypeConsume, ModelName: "rf-model", Quota: 70, PromptTokens: 7, CreatedAt: row.CreatedAt - 1},
+			{UserId: member.Id, Username: member.Username, Type: model.LogTypeConsume, ModelName: "rf-model", Quota: 40, PromptTokens: 3, CompletionTokens: 1, CreatedAt: row.CreatedAt},
+		}).Error)
+		items, err := model.GetWalletMemberUsageSummary(owner.Id, member.Id, hour-86400, hour+3600, model.WalletPeriodDay)
+		require.NoError(t, err)
+		require.Len(t, items, 1)
+		assert.EqualValues(t, 40, items[0].Quota)
+		assert.EqualValues(t, 1, items[0].Requests)
+		assert.EqualValues(t, 4, items[0].Tokens)
+		assert.Equal(t, member.Username, items[0].Username)
+	})
+
+	t.Run("case-insensitive search", func(t *testing.T) {
+		// 与生产启动一致：按当前方言设置 group 等保留字列的引用方式
+		require.NoError(t, model.InitLogDB())
+		require.NoError(t, model.SetWalletCompanyName(owner.Id, "ACME_Corp"))
+		require.NoError(t, db.Model(&model.User{}).Where("id = ?", owner.Id).Update("remark", "East Region").Error)
+		_, total, err := model.SearchUsers("", "", "", "acme_corp", nil, nil, 0, 20, model.NewUserSortOptions("id", "asc"))
+		require.NoError(t, err)
+		assert.EqualValues(t, 2, total)
+		_, total, err = model.SearchUsers("", "", "EAST region", "", nil, nil, 0, 20, model.NewUserSortOptions("id", "asc"))
+		require.NoError(t, err)
+		assert.EqualValues(t, 1, total)
+		_, total, err = model.SearchUsers("", "DEFAULT", "", "", nil, nil, 0, 20, model.NewUserSortOptions("id", "asc"))
+		require.NoError(t, err)
+		assert.EqualValues(t, 2, total)
+	})
+
+	t.Run("delete guard", func(t *testing.T) {
+		assert.ErrorIs(t, model.DeleteUserById(owner.Id), model.ErrWalletUserLinked)
+		assert.ErrorIs(t, model.HardDeleteUserById(member.Id), model.ErrWalletUserLinked)
+	})
 }

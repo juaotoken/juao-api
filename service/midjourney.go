@@ -52,6 +52,11 @@ func PrepareMidjourneyTaskBilling(relayInfo *relaycommon.RelayInfo, task *model.
 	}
 
 	task.Quota = quota
+	if relayInfo.WalletUserId <= 0 {
+		charge := model.NewWalletCharge(relayInfo.UserId)
+		relayInfo.WalletUserId, relayInfo.WalletChargedAt = charge.PayerId, charge.ChargedAt
+	}
+	task.WalletUserId, task.WalletChargedAt = relayInfo.WalletUserId, relayInfo.WalletChargedAt
 	task.BillingChannelId = task.ChannelId
 	if relayInfo.ChannelMeta != nil && relayInfo.ChannelId > 0 {
 		task.BillingChannelId = relayInfo.ChannelId
@@ -99,7 +104,8 @@ func RefundMidjourneyQuota(ctx context.Context, task *model.Midjourney, reason s
 		return true
 	}
 
-	if err := model.ChargeWalletQuota(task.UserId, 0, -quota); err != nil {
+	charge := model.WalletCharge{UserId: task.UserId, PayerId: task.WalletUserId, ChargedAt: task.WalletChargedAt}
+	if err := charge.Charge(-quota); err != nil {
 		logger.LogWarn(ctx, fmt.Sprintf("退还 Midjourney 用户额度失败 task %s: %s", task.MjId, err.Error()))
 		return false
 	}

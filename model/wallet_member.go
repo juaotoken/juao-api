@@ -37,6 +37,10 @@ var (
 	ErrWalletMemberBalancePurchase = errors.New("共享钱包成员不能使用余额购买套餐，请使用在线支付")
 	// ErrWalletCompanyInvalid 公司名称只能设在非成员账号上，且不超过 64 个字符。
 	ErrWalletCompanyInvalid = errors.New("公司名称只能设置在非成员账号上，且不超过 64 个字符")
+	// ErrWalletBalanceInsufficient 付款钱包余额不足（先查后扣的旧计费路径使用）。
+	ErrWalletBalanceInsufficient = errors.New("钱包余额不足")
+	// ErrWalletUserLinked 共享钱包主账号或成员不能直接删除。
+	ErrWalletUserLinked = errors.New("该账号是共享钱包主账号或成员，请先解除共享钱包关系再删除")
 )
 
 const walletCompanyMaxRunes = 64
@@ -141,54 +145,142 @@ func walletUserIdTx(tx *gorm.DB, userId int) (int, error) {
 	return userId, nil
 }
 
-// adjustWalletMemberUsage 调整成员用量。enforce 为 true 时只在不超上限时成功；
-// delta < 0 时按回退处理，不低于 0，且只回退当前周期内的周期用量。
-// 返回是否更新了一行。
-func adjustWalletMemberUsage(memberId int, ownerId int, delta int64, enforce bool) (bool, error) {
+// WalletCharge 是一笔钱包扣费的快照：调用者、付款钱包，以及预扣发生的时间。
+// 预扣、结算、退款都按同一份快照执行，中途解绑或跨天/跨月都不会改变
+// 钱退给谁、用量记到哪个周期。
+type WalletCharge struct {
+	UserId    int   // 调用者（共享钱包成员或付款账号本人）
+	PayerId   int   // 付款钱包；<=0 时按当前绑定关系解析
+	ChargedAt int64 // 预扣时间（Unix 秒）；<=0 时按当前时间
+}
+
+// NewWalletCharge 解析 userId 当前的付款钱包，并以当前时间作为周期快照。
+func NewWalletCharge(userId int) WalletCharge {
+	return WalletCharge{UserId: userId, PayerId: WalletUserId(userId), ChargedAt: walletNow().Unix()}
+}
+
+func (c WalletCharge) normalized() WalletCharge {
+	if c.PayerId <= 0 {
+		c.PayerId = WalletUserId(c.UserId)
+	}
+	if c.ChargedAt <= 0 {
+		c.ChargedAt = walletNow().Unix()
+	}
+	return c
+}
+
+// Balance 返回付款钱包的当前余额（不再做共享钱包解析）。
+func (c WalletCharge) Balance() (int, error) {
+	return getWalletQuota(c.normalized().PayerId, false)
+}
+
+// IsMember 返回这笔扣费是否由共享钱包主账号代付。
+func (c WalletCharge) IsMember() bool {
+	return c.PayerId > 0 && c.PayerId != c.UserId
+}
+
+// walletPeriodStartExpr 按行上的 period_type 选出 day/month 周期起点。
+const walletPeriodStartExpr = "(CASE period_type WHEN 'day' THEN ? WHEN 'month' THEN ? ELSE 0 END)"
+
+// adjustWalletMemberUsage 调整成员用量，返回是否更新了一行。
+//   - enforce=true（预扣）：按当前周期检查并占用上限，到期的周期在同一条语句里清零。
+//   - delta>0 且不检查（结算补扣）：只有成员仍在快照所属周期内才计入周期用量；
+//     周期已经翻过则只计累计用量。
+//   - delta<0（退款）：同理，只回退快照所属周期的用量，均不低于 0。
+//
+// 列赋值顺序有意让 period_used 先于 period_start：MySQL 按从左到右使用新值。
+func adjustWalletMemberUsage(c WalletCharge, delta int64, enforce bool) (bool, error) {
 	if delta == 0 {
 		return true, nil
 	}
 	now := walletNow()
 	nowUnix := now.Unix()
-	dayStart := walletPeriodStart(WalletPeriodDay, now)
-	monthStart := walletPeriodStart(WalletPeriodMonth, now)
-	// 当前周期起点依周期类型而定，用 CASE 在 SQL 内选取，保证一条语句原子完成。
-	// 列赋值顺序有意让 period_used 先于 period_start：MySQL 按从左到右使用新值。
-	const curStart = "(CASE period_type WHEN 'day' THEN ? WHEN 'month' THEN ? ELSE 0 END)"
+	snapshot := time.Unix(c.ChargedAt, 0)
+	if enforce {
+		snapshot = now
+	}
+	snapDay := walletPeriodStart(WalletPeriodDay, snapshot)
+	snapMonth := walletPeriodStart(WalletPeriodMonth, snapshot)
+	const snap = walletPeriodStartExpr
 	if delta < 0 {
 		refund := -delta
 		result := DB.Exec(
 			"UPDATE wallet_members SET "+
-				"period_used = CASE WHEN period_type <> '' AND period_start >= "+curStart+" THEN (CASE WHEN period_used > ? THEN period_used - ? ELSE 0 END) ELSE period_used END, "+
+				"period_used = CASE WHEN period_type <> '' AND period_start = "+snap+" THEN (CASE WHEN period_used > ? THEN period_used - ? ELSE 0 END) ELSE period_used END, "+
 				"total_used = CASE WHEN total_used > ? THEN total_used - ? ELSE 0 END, "+
 				"updated_at = ? "+
 				"WHERE user_id = ? AND owner_id = ?",
-			dayStart, monthStart, refund, refund, refund, refund, nowUnix, memberId, ownerId,
+			snapDay, snapMonth, refund, refund, refund, refund, nowUnix, c.UserId, c.PayerId,
 		)
 		return result.RowsAffected == 1, result.Error
 	}
-	sql := "UPDATE wallet_members SET " +
-		"period_used = CASE WHEN period_start < " + curStart + " THEN ? ELSE period_used + ? END, " +
-		"total_used = total_used + ?, " +
-		"period_start = " + curStart + ", " +
-		"updated_at = ? " +
-		"WHERE user_id = ? AND owner_id = ?"
-	args := []any{dayStart, monthStart, delta, delta, delta, dayStart, monthStart, nowUnix, memberId, ownerId}
-	if enforce {
-		sql += " AND (total_limit < 0 OR total_used + ? <= total_limit)" +
-			" AND (period_type = '' OR period_limit < 0 OR (CASE WHEN period_start < " + curStart + " THEN 0 ELSE period_used END) + ? <= period_limit)"
-		args = append(args, delta, dayStart, monthStart, delta)
+	if !enforce {
+		result := DB.Exec(
+			"UPDATE wallet_members SET "+
+				"period_used = CASE WHEN period_start < "+snap+" THEN ? WHEN period_start = "+snap+" THEN period_used + ? ELSE period_used END, "+
+				"total_used = total_used + ?, "+
+				"period_start = CASE WHEN period_start < "+snap+" THEN "+snap+" ELSE period_start END, "+
+				"updated_at = ? "+
+				"WHERE user_id = ? AND owner_id = ?",
+			snapDay, snapMonth, delta, snapDay, snapMonth, delta, delta,
+			snapDay, snapMonth, snapDay, snapMonth, nowUnix, c.UserId, c.PayerId,
+		)
+		return result.RowsAffected == 1, result.Error
 	}
-	result := DB.Exec(sql, args...)
+	result := DB.Exec(
+		"UPDATE wallet_members SET "+
+			"period_used = CASE WHEN period_start < "+snap+" THEN ? ELSE period_used + ? END, "+
+			"total_used = total_used + ?, "+
+			"period_start = "+snap+", "+
+			"updated_at = ? "+
+			"WHERE user_id = ? AND owner_id = ?"+
+			" AND (total_limit < 0 OR total_used + ? <= total_limit)"+
+			" AND (period_type = '' OR period_limit < 0 OR (CASE WHEN period_start < "+snap+" THEN 0 ELSE period_used END) + ? <= period_limit)",
+		snapDay, snapMonth, delta, delta, delta, snapDay, snapMonth, nowUnix, c.UserId, c.PayerId,
+		delta, snapDay, snapMonth, delta,
+	)
 	return result.RowsAffected == 1, result.Error
 }
 
-// walletLimitKind 在预扣失败后判断是哪个上限挡住了请求。
-func walletLimitKind(memberId int, amount int64) string {
+// memberLimitRoom 检查成员按当前周期还能不能再花 amount（amount<=0 时检查是否已用尽）。
+// 只读检查，不占用额度；用于预扣估算为 0、Midjourney、Realtime 这类先查后扣的路径。
+func memberLimitRoom(c WalletCharge, amount int64) error {
 	var m WalletMember
-	if err := DB.First(&m, "user_id = ?", memberId).Error; err != nil {
-		return WalletLimitTotal
+	err := DB.Where("user_id = ? AND owner_id = ?", c.UserId, c.PayerId).First(&m).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return walletMembershipMissing(c)
 	}
+	if err != nil {
+		return err
+	}
+	need := max(amount, 1)
+	if m.TotalLimit >= 0 && m.TotalUsed+need > m.TotalLimit {
+		return &WalletLimitError{Kind: WalletLimitTotal}
+	}
+	if m.PeriodType == WalletPeriodNone || m.PeriodLimit < 0 {
+		return nil
+	}
+	periodUsed := m.PeriodUsed
+	if m.PeriodStart < walletPeriodStart(m.PeriodType, walletNow()) {
+		periodUsed = 0
+	}
+	if periodUsed+need > m.PeriodLimit {
+		return &WalletLimitError{Kind: m.PeriodType}
+	}
+	return nil
+}
+
+// walletMembershipMissing 处理「缓存认为是成员，但找不到对应的上限记录」：
+// 清掉可能过期的用户缓存，并拒绝本次扣费，下一次请求按数据库的真实关系解析。
+func walletMembershipMissing(c WalletCharge) error {
+	if err := invalidateUserCache(c.UserId); err != nil {
+		common.SysError(fmt.Sprintf("failed to invalidate stale shared wallet cache for user %d: %v", c.UserId, err))
+	}
+	return ErrWalletMemberNotFound
+}
+
+// walletLimitKind 在预扣失败后判断是哪个上限挡住了请求。
+func walletLimitKind(m WalletMember, amount int64) string {
 	if m.TotalLimit >= 0 && m.TotalUsed+amount > m.TotalLimit {
 		return WalletLimitTotal
 	}
@@ -198,63 +290,103 @@ func walletLimitKind(memberId int, amount int64) string {
 	return WalletLimitDay
 }
 
-// ReserveWalletQuota 预扣钱包额度。成员先占用自己的上限，再从主账号钱包预扣；
-// 主账号余额不足时回滚成员用量。超出成员上限时返回 *WalletLimitError。
-func ReserveWalletQuota(userId int, quota int) (bool, error) {
+// Reserve 预扣钱包额度。成员先占用自己的上限，再从主账号钱包预扣；
+// 主账号余额不足时回滚成员用量。超出成员上限时返回 *WalletLimitError；
+// 成员预扣估算为 0 时也会检查上限是否已经用尽。
+func (c WalletCharge) Reserve(quota int) (bool, error) {
 	if quota < 0 {
 		return false, errors.New("quota 不能为负数！")
 	}
+	c = c.normalized()
+	if !c.IsMember() {
+		if quota == 0 {
+			return true, nil
+		}
+		return tryReserveWalletQuota(c.PayerId, quota)
+	}
 	if quota == 0 {
+		if err := memberLimitRoom(c, 0); err != nil {
+			return false, err
+		}
 		return true, nil
 	}
-	ownerId := WalletUserId(userId)
-	if ownerId == userId {
-		return TryReserveUserQuota(userId, quota)
-	}
-	ok, err := adjustWalletMemberUsage(userId, ownerId, int64(quota), true)
+	ok, err := adjustWalletMemberUsage(c, int64(quota), true)
 	if err != nil {
 		return false, err
 	}
 	if !ok {
-		var count int64
-		if err := DB.Model(&WalletMember{}).Where("user_id = ? AND owner_id = ?", userId, ownerId).Count(&count).Error; err != nil {
+		var m WalletMember
+		err := DB.Where("user_id = ? AND owner_id = ?", c.UserId, c.PayerId).First(&m).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, walletMembershipMissing(c)
+		}
+		if err != nil {
 			return false, err
 		}
-		if count > 0 {
-			return false, &WalletLimitError{Kind: walletLimitKind(userId, int64(quota))}
-		}
-		// 没有上限记录：视为不限
+		return false, &WalletLimitError{Kind: walletLimitKind(m, int64(quota))}
 	}
-	reserved, err := TryReserveUserQuota(ownerId, quota)
+	reserved, err := tryReserveWalletQuota(c.PayerId, quota)
 	if err != nil || !reserved {
-		if ok {
-			if _, rollbackErr := adjustWalletMemberUsage(userId, ownerId, -int64(quota), false); rollbackErr != nil {
-				common.SysError(fmt.Sprintf("failed to roll back shared wallet usage: member=%d owner=%d quota=%d err=%v", userId, ownerId, quota, rollbackErr))
-			}
+		if _, rollbackErr := adjustWalletMemberUsage(c, -int64(quota), false); rollbackErr != nil {
+			common.SysError(fmt.Sprintf("failed to roll back shared wallet usage: member=%d owner=%d quota=%d err=%v", c.UserId, c.PayerId, quota, rollbackErr))
 		}
 		return false, err
 	}
 	return true, nil
 }
 
-// ChargeWalletQuota 无条件调整钱包：delta > 0 扣费、< 0 退还，成员用量同步调整。
-// payerId 是提交时记下的付费方快照（异步任务用）；为 0 时按当前关系解析。
-func ChargeWalletQuota(userId int, payerId int, delta int) error {
+// Charge 无条件调整钱包：delta > 0 扣费、< 0 退还。先动付款钱包，成功后再
+// 按快照调整成员用量（用量调整失败只记日志，钱包以实际扣款为准）。
+func (c WalletCharge) Charge(delta int) error {
 	if delta == 0 {
 		return nil
 	}
-	if payerId <= 0 {
-		payerId = WalletUserId(userId)
+	c = c.normalized()
+	var err error
+	if delta > 0 {
+		err = decreaseWalletQuota(c.PayerId, delta, false)
+	} else {
+		err = increaseWalletQuota(c.PayerId, -delta, false)
 	}
-	if payerId != userId {
-		if _, err := adjustWalletMemberUsage(userId, payerId, int64(delta), false); err != nil {
-			common.SysError(fmt.Sprintf("failed to adjust shared wallet usage: member=%d owner=%d delta=%d err=%v", userId, payerId, delta, err))
+	if err != nil {
+		return err
+	}
+	if c.IsMember() {
+		if _, usageErr := adjustWalletMemberUsage(c, int64(delta), false); usageErr != nil {
+			common.SysError(fmt.Sprintf("failed to adjust shared wallet usage: member=%d owner=%d delta=%d err=%v", c.UserId, c.PayerId, delta, usageErr))
 		}
 	}
-	if delta > 0 {
-		return DecreaseUserQuota(payerId, delta, false)
+	return nil
+}
+
+// ReserveWalletQuota 以当前绑定关系预扣（见 WalletCharge.Reserve）。
+func ReserveWalletQuota(userId int, quota int) (bool, error) {
+	return NewWalletCharge(userId).Reserve(quota)
+}
+
+// ChargeWalletQuota 无条件调整钱包。payerId 是提交时记下的付费方快照，
+// 为 0 时按当前关系解析；周期按当前时间计。
+func ChargeWalletQuota(userId int, payerId int, delta int) error {
+	return WalletCharge{UserId: userId, PayerId: payerId}.Charge(delta)
+}
+
+// CheckWalletSpend 检查 userId 能否花 amount：付款钱包余额足够，成员还在上限内。
+// 只检查不扣费，返回本次扣费应使用的快照。用于先查后扣的旧计费路径。
+func CheckWalletSpend(userId int, amount int) (WalletCharge, error) {
+	c := NewWalletCharge(userId)
+	balance, err := getWalletQuota(c.PayerId, false)
+	if err != nil {
+		return c, err
 	}
-	return IncreaseUserQuota(payerId, -delta, false)
+	if balance < amount {
+		return c, ErrWalletBalanceInsufficient
+	}
+	if c.IsMember() {
+		if err := memberLimitRoom(c, int64(amount)); err != nil {
+			return c, err
+		}
+	}
+	return c, nil
 }
 
 // IsWalletMember 返回 userId 当前是否为共享钱包成员。
@@ -271,6 +403,7 @@ func BindWalletMember(memberId int, ownerId int, limits WalletMemberLimits) erro
 	now := walletNow()
 	var moved int
 	var ownerName, memberName string
+	var authVersion int64
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var users []User
 		if err := lockForUpdate(tx).Select("id", "username", "quota", "wallet_user_id", "company_name").
@@ -313,6 +446,11 @@ func BindWalletMember(memberId int, ownerId int, limits WalletMemberLimits) erro
 			Updates(map[string]any{"quota": 0, "wallet_user_id": ownerId}).Error; err != nil {
 			return err
 		}
+		// 提升认证版本：绑定前读到的旧用户缓存（含旧钱包与余额）不能再回写 Redis
+		var err error
+		if authVersion, err = IncrementUserAuthVersionWithTx(tx, memberId); err != nil {
+			return err
+		}
 		ownerName, memberName = owner.Username, member.Username
 		return tx.Create(&WalletMember{
 			UserId:      memberId,
@@ -328,9 +466,7 @@ func BindWalletMember(memberId int, ownerId int, limits WalletMemberLimits) erro
 	if err != nil {
 		return err
 	}
-	if err := invalidateUserCache(memberId); err != nil {
-		common.SysLog("failed to invalidate shared wallet member cache: " + err.Error())
-	}
+	publishWalletMemberChange(memberId, authVersion)
 	if moved != 0 {
 		if err := cacheIncrUserQuota(ownerId, int64(moved)); err != nil {
 			common.SysLog("failed to sync shared wallet owner cache: " + err.Error())
@@ -345,9 +481,32 @@ func BindWalletMember(memberId int, ownerId int, limits WalletMemberLimits) erro
 	return nil
 }
 
+// publishWalletMemberChange 在绑定/解绑提交后发布新的认证版本并清掉成员的用户缓存，
+// 与其他认证敏感变更（删除用户等）的发布方式一致。发布失败只记日志：数据库已是
+// 新关系，认证版本栅栏会拒绝旧快照回写，缓存过期后按数据库重新水合。
+func publishWalletMemberChange(memberId int, authVersion int64) {
+	if err := publishCommittedUserAuthVersion(memberId, authVersion); err != nil {
+		common.SysError(fmt.Sprintf("failed to publish auth version after shared wallet change for user %d: %v", memberId, err))
+	}
+	if err := invalidateUserCache(memberId); err != nil {
+		common.SysError(fmt.Sprintf("failed to invalidate user cache after shared wallet change for user %d: %v", memberId, err))
+	}
+}
+
+// walletLinked 返回 userId 是否是共享钱包主账号（有成员指向它）或成员（它指向主账号）。
+// users.wallet_user_id 与 wallet_members 同步维护，只查 users 一张表即可。
+func walletLinked(tx *gorm.DB, userId int) (bool, error) {
+	var count int64
+	err := tx.Unscoped().Model(&User{}).
+		Where("wallet_user_id = ? OR (id = ? AND wallet_user_id > 0)", userId, userId).
+		Count(&count).Error
+	return count > 0, err
+}
+
 // UnbindWalletMember 解除成员与主账号的共享钱包关系（仅管理员调用）。余额不退回。
 func UnbindWalletMember(memberId int) error {
 	var ownerId int
+	var authVersion int64
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var m WalletMember
 		if err := lockForUpdate(tx).First(&m, "user_id = ?", memberId).Error; err != nil {
@@ -360,14 +519,17 @@ func UnbindWalletMember(memberId int) error {
 		if err := tx.Delete(&WalletMember{}, "user_id = ?", memberId).Error; err != nil {
 			return err
 		}
-		return tx.Model(&User{}).Where("id = ?", memberId).Update("wallet_user_id", 0).Error
+		if err := tx.Model(&User{}).Where("id = ?", memberId).Update("wallet_user_id", 0).Error; err != nil {
+			return err
+		}
+		var err error
+		authVersion, err = IncrementUserAuthVersionWithTx(tx, memberId)
+		return err
 	})
 	if err != nil {
 		return err
 	}
-	if err := invalidateUserCache(memberId); err != nil {
-		common.SysLog("failed to invalidate shared wallet member cache: " + err.Error())
-	}
+	publishWalletMemberChange(memberId, authVersion)
 	ownerName, _ := GetUsernameById(ownerId, false)
 	memberName, _ := GetUsernameById(memberId, false)
 	RecordLog(memberId, LogTypeSystem, fmt.Sprintf("你的账号已退出主账号 %s 的共享钱包，此后使用自己的钱包", ownerName))
@@ -624,12 +786,57 @@ func GetWalletMemberUsageSummary(ownerId int, memberId int, start int64, end int
 		model  string
 		bucket string
 	}
-	sums := map[key]*WalletUsageSummaryItem{}
+	ids := make([]int, 0, len(members))
 	for _, m := range members {
-		// quota_data 按小时起点记账，绑定当小时的数据从该小时起点算起。
-		from := max(start, m.CreatedAt-m.CreatedAt%3600)
+		ids = append(ids, m.UserId)
+	}
+	usernames, err := walletUsernames(ids)
+	if err != nil {
+		return nil, err
+	}
+	sums := map[key]*WalletUsageSummaryItem{}
+	add := func(userId int, modelName string, at int64, requests, tokens, quota int64) {
+		k := key{userId, modelName, time.Unix(at, 0).In(walletLocation).Format(layout)}
+		item := sums[k]
+		if item == nil {
+			item = &WalletUsageSummaryItem{UserId: userId, Username: usernames[userId], ModelName: modelName, Bucket: k.bucket, IsOwner: userId == ownerId}
+			sums[k] = item
+		}
+		item.Requests += requests
+		item.Tokens += tokens
+		item.Quota += quota
+	}
+	for _, m := range members {
+		from := max(start, m.CreatedAt)
 		if from >= end {
 			continue
+		}
+		// quota_data 按小时起点记账，绑定当小时的汇总行里混有绑定前的消费。
+		// 这一小时改按消费日志从绑定时刻起统计，之后的整小时再用 quota_data。
+		if m.CreatedAt%3600 != 0 && m.UserId != ownerId {
+			hourEnd := m.CreatedAt - m.CreatedAt%3600 + 3600
+			logTo := min(end, hourEnd)
+			if from < logTo {
+				var logRows []struct {
+					ModelName string
+					Count     int64
+					Tokens    int64
+					Quota     int64
+				}
+				if err := LOG_DB.Model(&Log{}).
+					Select("model_name, COUNT(*) AS count, SUM(prompt_tokens) + SUM(completion_tokens) AS tokens, SUM(quota) AS quota").
+					Where("user_id = ? AND type = ? AND created_at >= ? AND created_at < ?", m.UserId, LogTypeConsume, from, logTo).
+					Group("model_name").Scan(&logRows).Error; err != nil {
+					return nil, err
+				}
+				for _, r := range logRows {
+					add(m.UserId, r.ModelName, from, r.Count, r.Tokens, r.Quota)
+				}
+			}
+			from = max(from, hourEnd)
+			if from >= end {
+				continue
+			}
 		}
 		var rows []struct {
 			ModelName string
@@ -644,17 +851,8 @@ func GetWalletMemberUsageSummary(ownerId int, memberId int, start int64, end int
 			Group("model_name, created_at").Scan(&rows).Error; err != nil {
 			return nil, err
 		}
-		username, _ := GetUsernameById(m.UserId, false)
 		for _, r := range rows {
-			k := key{m.UserId, r.ModelName, time.Unix(r.CreatedAt, 0).In(walletLocation).Format(layout)}
-			item := sums[k]
-			if item == nil {
-				item = &WalletUsageSummaryItem{UserId: m.UserId, Username: username, ModelName: r.ModelName, Bucket: k.bucket, IsOwner: m.UserId == ownerId}
-				sums[k] = item
-			}
-			item.Requests += r.Count
-			item.Tokens += r.TokenUsed
-			item.Quota += r.Quota
+			add(m.UserId, r.ModelName, r.CreatedAt, r.Count, r.TokenUsed, r.Quota)
 		}
 	}
 	items := make([]WalletUsageSummaryItem, 0, len(sums))
@@ -702,10 +900,33 @@ func ListWalletMemberCredits(ownerId int, memberId int, offset int, limit int) (
 	if err := query.Order("id DESC").Offset(offset).Limit(limit).Find(&credits).Error; err != nil {
 		return nil, 0, err
 	}
+	ids := make([]int, 0, len(credits))
+	for _, c := range credits {
+		ids = append(ids, c.UserId)
+	}
+	usernames, err := walletUsernames(ids)
+	if err != nil {
+		return nil, 0, err
+	}
 	items := make([]WalletCreditItem, 0, len(credits))
 	for _, c := range credits {
-		username, _ := GetUsernameById(c.UserId, false)
-		items = append(items, WalletCreditItem{WalletCredit: c, Username: username})
+		items = append(items, WalletCreditItem{WalletCredit: c, Username: usernames[c.UserId]})
 	}
 	return items, total, nil
+}
+
+// walletUsernames 一次查出一批用户的用户名（含已软删除的用户）。
+func walletUsernames(ids []int) (map[int]string, error) {
+	names := make(map[int]string, len(ids))
+	if len(ids) == 0 {
+		return names, nil
+	}
+	var users []User
+	if err := DB.Unscoped().Select("id", "username").Where("id IN ?", ids).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	for _, u := range users {
+		names[u.Id] = u.Username
+	}
+	return names, nil
 }

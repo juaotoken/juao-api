@@ -169,7 +169,11 @@ func TryReserveUserQuota(id int, quota int) (bool, error) {
 	if quota == 0 {
 		return true, nil
 	}
-	id = WalletUserId(id)
+	return tryReserveWalletQuota(WalletUserId(id), quota)
+}
+
+// tryReserveWalletQuota 在已解析好的钱包账号上原子预扣，不再做共享钱包解析。
+func tryReserveWalletQuota(id int, quota int) (bool, error) {
 	if !common.RedisEnabled {
 		return reserveUserQuotaDB(id, quota)
 	}
