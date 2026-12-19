@@ -17,9 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useNavigate, useRouter } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { claimChunkReloadNow, pageReloader } from '@/lib/chunk-reload'
 import { cn } from '@/lib/utils'
 
 const FEEDBACK_URL = 'https://github.com/QuantumNous/new-api/issues'
@@ -45,6 +47,12 @@ export function GeneralError({
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { history } = useRouter()
+  // A stale code chunk after a redeploy: reload once to load the new build and
+  // render nothing meanwhile; if it fails again within the window, show the page.
+  const [reloading] = useState(() => claimChunkReloadNow(error))
+  useEffect(() => {
+    if (reloading) pageReloader.reload()
+  }, [reloading])
   const status = getHttpStatus(error)
   const isRateLimited = status === 429
   const title = isRateLimited
@@ -53,6 +61,8 @@ export function GeneralError({
   const description = isRateLimited
     ? t('Please wait a moment before trying again.')
     : t('Please try again later.')
+
+  if (reloading) return null
 
   return (
     <div className={cn('h-svh w-full', className)}>
