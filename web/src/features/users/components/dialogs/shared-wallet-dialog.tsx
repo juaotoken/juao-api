@@ -30,6 +30,7 @@ import { Spinner } from '@/components/ui/spinner'
 import {
   bindAdminUserWallet,
   getAdminUserWallet,
+  setAdminUserCompany,
   unbindAdminUserWallet,
   updateAdminUserWallet,
 } from '@/features/shared-wallet/api'
@@ -65,6 +66,7 @@ export function SharedWalletDialog(props: SharedWalletDialogProps) {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [ownerUsername, setOwnerUsername] = useState('')
+  const [companyName, setCompanyName] = useState('')
   const [form, setForm] = useState<WalletLimitsForm>(EMPTY_LIMITS_FORM)
   const [confirm, setConfirm] = useState<'bind' | 'unbind' | null>(null)
 
@@ -77,6 +79,7 @@ export function SharedWalletDialog(props: SharedWalletDialogProps) {
         return
       }
       setState(res.data)
+      setCompanyName(res.data.company_name ?? '')
       setForm(
         res.data.member ? limitsToForm(res.data.member) : EMPTY_LIMITS_FORM
       )
@@ -130,22 +133,61 @@ export function SharedWalletDialog(props: SharedWalletDialogProps) {
         </div>
       )
     }
-    if (isOwner) {
-      return (
-        <p className='text-sm'>
+    const companySection = (
+      <div className='space-y-2'>
+        <Label htmlFor='shared-wallet-company'>{t('Company name')}</Label>
+        <div className='flex gap-2'>
+          <Input
+            id='shared-wallet-company'
+            value={companyName}
+            maxLength={64}
+            disabled={saving}
+            onChange={(event) => setCompanyName(event.target.value)}
+            className='max-w-64'
+          />
+          <Button
+            variant='outline'
+            disabled={
+              saving || companyName.trim() === (state.company_name ?? '')
+            }
+            onClick={() =>
+              void run(
+                () => setAdminUserCompany(props.userId, companyName.trim()),
+                t('Company name saved')
+              )
+            }
+          >
+            {t('Save')}
+          </Button>
+        </div>
+        <p className='text-muted-foreground text-xs'>
           {t(
-            'This user is a paid primary account with {{count}} member(s). A primary account cannot be bound as a member.',
-            { count: state.member_count }
+            'Marks this account as a paid primary account representing a company. Users can be searched by company name; members inherit it.'
           )}
         </p>
+      </div>
+    )
+    if (isOwner) {
+      return (
+        <div className='space-y-5'>
+          {companySection}
+          <p className='text-sm'>
+            {t(
+              'This user is a paid primary account with {{count}} member(s). A primary account cannot be bound as a member.',
+              { count: state.member_count }
+            )}
+          </p>
+        </div>
       )
     }
     return (
       <div className='space-y-5'>
+        {!member && companySection}
         {member ? (
           <div className='bg-muted/50 space-y-1 rounded-lg p-3 text-sm'>
             <div>
               {t('Paid by primary account')}: <b>{member.owner_username}</b>
+              {member.owner_company ? ` (${member.owner_company})` : ''}
             </div>
             <div className='text-muted-foreground'>
               {t('Total used')}:{' '}

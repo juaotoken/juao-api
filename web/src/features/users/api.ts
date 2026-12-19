@@ -55,7 +55,8 @@ export async function getUsers(
 }
 
 /**
- * Search users by keyword, group or remark (group and remark match substrings)
+ * Search users by keyword, group, remark or company (substring match;
+ * company also finds the shared-wallet members of that company)
  */
 export async function searchUsers(
   params: SearchUsersParams
@@ -64,6 +65,7 @@ export async function searchUsers(
     keyword = '',
     group = '',
     remark = '',
+    company = '',
     role = '',
     status = '',
     p = 1,
@@ -75,6 +77,7 @@ export async function searchUsers(
   queryParams.set('keyword', keyword)
   queryParams.set('group', group)
   if (remark) queryParams.set('remark', remark)
+  if (company) queryParams.set('company', company)
   if (role) queryParams.set('role', role)
   if (status) queryParams.set('status', status)
   queryParams.set('p', String(p))

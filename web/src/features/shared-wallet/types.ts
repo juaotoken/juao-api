@@ -38,6 +38,8 @@ export interface WalletMember extends WalletMemberLimits {
   username: string
   display_name: string
   owner_username: string
+  /** Company name of the paid primary account */
+  owner_company: string
   /** -1 = unlimited */
   period_remaining: number
   /** -1 = unlimited */
@@ -49,6 +51,8 @@ export interface WalletUsageItem {
   username: string
   model_name: string
   bucket: string
+  /** Consumption of the primary account itself */
+  is_owner: boolean
   requests: number
   tokens: number
   quota: number
@@ -67,6 +71,7 @@ export interface WalletCreditItem {
 export interface AdminUserWallet {
   member: WalletMember | null
   member_count: number
+  company_name: string
 }
 
 export interface ApiResponse<T> {

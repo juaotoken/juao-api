@@ -29,12 +29,13 @@ export function usageToCsv(
   items: WalletUsageItem[],
   formatAmount: (quota: number) => string
 ): string {
-  const lines = ['date,member,model,requests,tokens,amount,quota']
+  const lines = ['date,account,account_type,model,requests,tokens,amount,quota']
   for (const item of items) {
     lines.push(
       [
         item.bucket,
         item.username,
+        item.is_owner ? 'owner' : 'member',
         item.model_name,
         item.requests,
         item.tokens,

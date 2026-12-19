@@ -125,6 +125,26 @@ export function useUsersColumns(): ColumnDef<User>[] {
                   </Tooltip>
                 )}
               </div>
+              {row.original.company_name && (
+                <div
+                  data-table-text='secondary'
+                  className='text-muted-foreground max-w-[180px] text-xs font-normal'
+                >
+                  <LongText>
+                    {t('Company')}: {row.original.company_name}
+                  </LongText>
+                </div>
+              )}
+              {(row.original.wallet_user_id ?? 0) > 0 && (
+                <div
+                  data-table-text='secondary'
+                  className='text-muted-foreground text-xs font-normal'
+                >
+                  {t('Shared wallet member of #{{id}}', {
+                    id: row.original.wallet_user_id,
+                  })}
+                </div>
+              )}
               {displayName && displayName !== username && (
                 <div
                   data-table-text='secondary'

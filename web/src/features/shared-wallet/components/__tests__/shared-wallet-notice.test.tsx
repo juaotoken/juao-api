@@ -28,6 +28,7 @@ const member: WalletMember = {
   user_id: 2,
   owner_id: 1,
   owner_username: 'acme-owner',
+  owner_company: 'Acme Tech',
   username: 'alice',
   display_name: '',
   total_limit: -1,
@@ -48,9 +49,10 @@ describe('SharedWalletNotice', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  test('member sees the paying account and the daily limit line', () => {
+  test('member sees the paying account, its company and the daily limit line', () => {
     render(<SharedWalletNotice sharedWallet={member} />)
     expect(screen.getByRole('alert')).toHaveTextContent('acme-owner')
+    expect(screen.getByRole('alert')).toHaveTextContent('Acme Tech')
     expect(screen.getByText(/^Today:/)).toBeInTheDocument()
   })
 

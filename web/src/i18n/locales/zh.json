@@ -7008,6 +7008,17 @@
     "Totals per member, model and date. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.": "按成员、模型、日期汇总。不显示成员的令牌、请求内容、IP 与日志明细。数据可能延迟几分钟。",
     "Unbind from shared wallet?": "确认解除共享钱包？",
     "Unbound from shared wallet": "已解除共享钱包",
-    "{{username}}'s current balance {{balance}} will be moved into {{owner}}'s wallet, and all future charges and top-ups go to that wallet.": "{{username}} 当前的余额 {{balance}} 将转入 {{owner}} 的钱包，此后的扣费与充值都走该钱包。"
+    "{{username}}'s current balance {{balance}} will be moved into {{owner}}'s wallet, and all future charges and top-ups go to that wallet.": "{{username}} 当前的余额 {{balance}} 将转入 {{owner}} 的钱包，此后的扣费与充值都走该钱包。",
+    "Filter by company": "按公司筛选",
+    "Company": "公司",
+    "Shared wallet member of #{{id}}": "共享钱包成员（主账号 #{{id}}）",
+    "Company name": "公司名称",
+    "Company name saved": "公司名称已保存",
+    "Marks this account as a paid primary account representing a company. Users can be searched by company name; members inherit it.": "标记该账号为代表一家公司的付费主账号。用户列表可按公司名称搜索，成员继承主账号的公司。",
+    "Account": "账号",
+    "Primary account": "主账号本人",
+    "Totals per account (you and your members), model and date. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.": "按账号（你本人和各成员）、模型、日期汇总。不显示成员的令牌、请求内容、IP 与日志明细。数据可能延迟几分钟。",
+    "Shared wallet of {{owner}} ({{company}})": "你使用的是 {{company}}（主账号 {{owner}}）的共享钱包",
+    "The balance shown is the shared wallet balance and your usage is charged to it. Top-ups, redemption codes and plan purchases are handled by the primary account; contact it when the balance runs low. The primary account can see your consumption summary, but not your API keys, request content, IPs or logs.": "这里显示的是共享钱包余额，你的调用从共享钱包扣费。充值、兑换码和购买套餐都由主账号办理，余额不足时请联系主账号。主账号可以看到你的消费汇总，看不到你的令牌、请求内容、IP 和日志明细。"
   }
 }

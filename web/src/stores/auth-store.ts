@@ -57,6 +57,8 @@ export interface AuthUser {
   permissions?: UserPermissions
   /** Number of shared-wallet members paid by this account (primary account) */
   wallet_member_count?: number
+  /** Company represented by this paid primary account */
+  company_name?: string
 }
 
 export interface LoginSession {

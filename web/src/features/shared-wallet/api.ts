@@ -99,6 +99,16 @@ export async function updateAdminUserWallet(
   return res.data
 }
 
+export async function setAdminUserCompany(
+  userId: number,
+  companyName: string
+): Promise<ApiResponse<null>> {
+  const res = await api.put(`/api/user/${userId}/company`, {
+    company_name: companyName,
+  })
+  return res.data
+}
+
 export async function unbindAdminUserWallet(
   userId: number
 ): Promise<ApiResponse<null>> {

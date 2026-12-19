@@ -7008,6 +7008,17 @@
     "Totals per member, model and date. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.": "Totals per member, model and date. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.",
     "Unbind from shared wallet?": "Unbind from shared wallet?",
     "Unbound from shared wallet": "Unbound from shared wallet",
-    "{{username}}'s current balance {{balance}} will be moved into {{owner}}'s wallet, and all future charges and top-ups go to that wallet.": "{{username}}'s current balance {{balance}} will be moved into {{owner}}'s wallet, and all future charges and top-ups go to that wallet."
+    "{{username}}'s current balance {{balance}} will be moved into {{owner}}'s wallet, and all future charges and top-ups go to that wallet.": "{{username}}'s current balance {{balance}} will be moved into {{owner}}'s wallet, and all future charges and top-ups go to that wallet.",
+    "Filter by company": "Filter by company",
+    "Company": "Company",
+    "Shared wallet member of #{{id}}": "Shared wallet member of #{{id}}",
+    "Company name": "Company name",
+    "Company name saved": "Company name saved",
+    "Marks this account as a paid primary account representing a company. Users can be searched by company name; members inherit it.": "Marks this account as a paid primary account representing a company. Users can be searched by company name; members inherit it.",
+    "Account": "Account",
+    "Primary account": "Primary account",
+    "Totals per account (you and your members), model and date. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.": "Totals per account (you and your members), model and date. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.",
+    "Shared wallet of {{owner}} ({{company}})": "Shared wallet of {{owner}} ({{company}})",
+    "The balance shown is the shared wallet balance and your usage is charged to it. Top-ups, redemption codes and plan purchases are handled by the primary account; contact it when the balance runs low. The primary account can see your consumption summary, but not your API keys, request content, IPs or logs.": "The balance shown is the shared wallet balance and your usage is charged to it. Top-ups, redemption codes and plan purchases are handled by the primary account; contact it when the balance runs low. The primary account can see your consumption summary, but not your API keys, request content, IPs or logs."
   }
 }

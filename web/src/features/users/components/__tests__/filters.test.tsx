@@ -156,3 +156,18 @@ it('typing a remark sends it to the server search as the remark filter', async (
   )
   expect(searchCalls(get).at(-1)?.get('group')).toBe('')
 })
+
+it('typing a company name sends it to the server search as the company filter', async () => {
+  const get = await renderUsersList()
+  await userEvent.type(
+    screen.getByRole('textbox', { name: 'Filter by company' }),
+    'Acme'
+  )
+  await waitFor(
+    () =>
+      expect(searchCalls(get).some((p) => p.get('company') === 'Acme')).toBe(
+        true
+      ),
+    { timeout: 3000 }
+  )
+})

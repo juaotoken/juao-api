@@ -82,7 +82,12 @@ export function UsageTab() {
 
   const columns: StaticDataTableColumn<WalletUsageItem>[] = [
     { id: 'bucket', header: t('Date'), cell: (i) => i.bucket },
-    { id: 'member', header: t('Member'), cell: (i) => i.username },
+    {
+      id: 'member',
+      header: t('Account'),
+      cell: (i) =>
+        i.is_owner ? `${i.username} (${t('Primary account')})` : i.username,
+    },
     { id: 'model', header: t('Model'), cell: (i) => i.model_name },
     {
       id: 'requests',
@@ -147,7 +152,7 @@ export function UsageTab() {
       </div>
       <p className='text-muted-foreground text-xs'>
         {t(
-          'Totals per member, model and date. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.'
+          'Totals per account (you and your members), model and date. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.'
         )}
         {items.length > 0 && ` ${t('Total')}: ${formatQuota(totalQuota)}`}
       </p>

@@ -86,6 +86,7 @@ export function UsersTable() {
       { columnId: 'role', searchKey: 'role', type: 'array' },
       { columnId: 'group', searchKey: 'group', type: 'string' },
       { columnId: '_remarkSearch', searchKey: 'remark', type: 'string' },
+      { columnId: '_companySearch', searchKey: 'company', type: 'string' },
     ],
   })
   const statusFilter =
@@ -112,6 +113,15 @@ export function UsersTable() {
   } = useDebouncedColumnFilter({
     columnFilters,
     columnId: '_remarkSearch',
+    onColumnFiltersChange,
+  })
+  const {
+    value: companyFilter,
+    inputValue: companyFilterInput,
+    setInputValue: setCompanyFilterInput,
+  } = useDebouncedColumnFilter({
+    columnFilters,
+    columnId: '_companySearch',
     onColumnFiltersChange,
   })
 
@@ -148,6 +158,7 @@ export function UsersTable() {
       roleFilter,
       groupFilter,
       remarkFilter,
+      companyFilter,
       sortParams,
       refreshTrigger,
     ],
@@ -157,7 +168,8 @@ export function UsersTable() {
         statusFilter.length > 0 ||
         roleFilter.length > 0 ||
         Boolean(groupFilter.trim()) ||
-        Boolean(remarkFilter.trim())
+        Boolean(remarkFilter.trim()) ||
+        Boolean(companyFilter.trim())
       const params = {
         p: pagination.pageIndex + 1,
         page_size: pagination.pageSize,
@@ -173,6 +185,7 @@ export function UsersTable() {
               role: roleFilter[0] ?? '',
               group: groupFilter.trim(),
               remark: remarkFilter.trim(),
+              company: companyFilter.trim(),
             })
           : await getUsers(params)
 
@@ -254,6 +267,13 @@ export function UsersTable() {
               aria-label={t('Filter by remark')}
               value={remarkFilterInput}
               onChange={(e) => setRemarkFilterInput(e.target.value)}
+              className='w-full sm:w-40 lg:w-48'
+            />
+            <Input
+              placeholder={t('Filter by company')}
+              aria-label={t('Filter by company')}
+              value={companyFilterInput}
+              onChange={(e) => setCompanyFilterInput(e.target.value)}
               className='w-full sm:w-40 lg:w-48'
             />
           </>

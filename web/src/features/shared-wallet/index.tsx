@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { CreditsTab } from './components/credits-tab'
 import { MembersTab } from './components/members-tab'
@@ -32,10 +33,13 @@ type WalletMembersTab = 'members' | 'usage' | 'credits'
 export function WalletMembers() {
   const { t } = useTranslation()
   const [tab, setTab] = useState<WalletMembersTab>('members')
+  const company = useAuthStore((s) => s.auth.user?.company_name)
 
   return (
     <SectionPageLayout>
-      <SectionPageLayout.Title>{t('Member quotas')}</SectionPageLayout.Title>
+      <SectionPageLayout.Title>
+        {company ? `${t('Member quotas')} · ${company}` : t('Member quotas')}
+      </SectionPageLayout.Title>
       <SectionPageLayout.Content>
         <div className='mx-auto flex w-full max-w-7xl flex-col gap-4'>
           <Tabs

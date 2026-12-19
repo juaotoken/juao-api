@@ -36,12 +36,17 @@ export function SharedWalletNotice(props: SharedWalletNoticeProps) {
   return (
     <Alert>
       <AlertTitle>
-        {t('Shared wallet of {{owner}}', { owner: wallet.owner_username })}
+        {wallet.owner_company
+          ? t('Shared wallet of {{owner}} ({{company}})', {
+              owner: wallet.owner_username,
+              company: wallet.owner_company,
+            })
+          : t('Shared wallet of {{owner}}', { owner: wallet.owner_username })}
       </AlertTitle>
       <AlertDescription className='space-y-1'>
         <p>
           {t(
-            'The balance shown is the shared wallet balance. Your usage is charged to it, and top-ups and redemption codes on this page are credited to it. The primary account can see your consumption summary and top-ups, but not your API keys, request content, IPs or logs.'
+            'The balance shown is the shared wallet balance and your usage is charged to it. Top-ups, redemption codes and plan purchases are handled by the primary account; contact it when the balance runs low. The primary account can see your consumption summary, but not your API keys, request content, IPs or logs.'
           )}
         </p>
         <p>

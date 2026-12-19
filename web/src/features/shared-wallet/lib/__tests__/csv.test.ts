@@ -21,7 +21,7 @@ import { describe, expect, test } from 'vitest'
 import { usageToCsv } from '../csv'
 
 describe('member usage CSV export', () => {
-  test('one row per item with formatted amount and raw quota', () => {
+  test('one row per item with account type, formatted amount and raw quota', () => {
     const csv = usageToCsv(
       [
         {
@@ -29,6 +29,7 @@ describe('member usage CSV export', () => {
           username: 'alice',
           model_name: 'gpt-x',
           bucket: '2026-12-18',
+          is_owner: false,
           requests: 3,
           tokens: 120,
           quota: 500,
@@ -37,19 +38,20 @@ describe('member usage CSV export', () => {
       (quota) => `¥${quota / 100}`
     )
     expect(csv.split('\n')).toEqual([
-      'date,member,model,requests,tokens,amount,quota',
-      '2026-12-18,alice,gpt-x,3,120,¥5,500',
+      'date,account,account_type,model,requests,tokens,amount,quota',
+      '2026-12-18,alice,member,gpt-x,3,120,¥5,500',
     ])
   })
 
-  test('fields containing commas or quotes are escaped', () => {
+  test('primary account rows are marked as owner and fields are escaped', () => {
     const csv = usageToCsv(
       [
         {
-          user_id: 2,
+          user_id: 1,
           username: 'a,"b"',
           model_name: 'm',
           bucket: '2026-12',
+          is_owner: true,
           requests: 1,
           tokens: 0,
           quota: 0,
@@ -57,6 +59,6 @@ describe('member usage CSV export', () => {
       ],
       String
     )
-    expect(csv.split('\n')[1]).toBe('2026-12,"a,""b""",m,1,0,0,0')
+    expect(csv.split('\n')[1]).toBe('2026-12,"a,""b""",owner,m,1,0,0,0')
   })
 })
