@@ -24,6 +24,7 @@ import {
   StaticDataTable,
   type StaticDataTableColumn,
 } from '@/components/data-table'
+import { ErrorState } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
@@ -79,6 +80,15 @@ export function MembersTab() {
     },
   ]
 
+  if (query.isError) {
+    return (
+      <ErrorState
+        title={t('Failed to load members')}
+        onRetry={() => void query.refetch()}
+      />
+    )
+  }
+
   return (
     <div className='space-y-3'>
       <p className='text-muted-foreground text-sm'>
@@ -94,6 +104,7 @@ export function MembersTab() {
         emptyContent={query.isLoading ? t('Loading...') : t('No members')}
       />
       <MemberLimitsDialog
+        key={editing?.user_id ?? 'closed'}
         member={editing}
         onOpenChange={(open) => !open && setEditing(null)}
       />

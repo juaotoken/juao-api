@@ -18,47 +18,52 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { describe, expect, test } from 'vitest'
 
+import type { WalletUsageItem } from '../../types'
 import { usageToCsv } from '../csv'
 
+const item: WalletUsageItem = {
+  user_id: 2,
+  username: 'alice',
+  model_name: 'gpt-x',
+  bucket: '2026-12-18',
+  is_owner: false,
+  requests: 3,
+  tokens: 120,
+  quota: 1_234_567,
+}
+
+const options = {
+  currency: 'CNY',
+  amountOf: (quota: number) => quota / 500_000,
+}
+
 describe('member usage CSV export', () => {
-  test('one row per item with account type, formatted amount and raw quota', () => {
-    const csv = usageToCsv(
-      [
-        {
-          user_id: 2,
-          username: 'alice',
-          model_name: 'gpt-x',
-          bucket: '2026-12-18',
-          is_owner: false,
-          requests: 3,
-          tokens: 120,
-          quota: 500,
-        },
-      ],
-      (quota) => `¥${quota / 100}`
+  test('header names the currency and the amount is a plain number', () => {
+    const lines = usageToCsv([item], options).split('\n')
+    expect(lines[0]).toBe(
+      'date,account,account_type,model,requests,tokens,amount_CNY,quota'
     )
-    expect(csv.split('\n')).toEqual([
-      'date,account,account_type,model,requests,tokens,amount,quota',
-      '2026-12-18,alice,member,gpt-x,3,120,¥5,500',
-    ])
+    expect(lines[1]).toBe(
+      '2026-12-18,alice,member,gpt-x,3,120,2.469134,1234567'
+    )
   })
 
-  test('primary account rows are marked as owner and fields are escaped', () => {
+  test('primary account rows are marked as owner and quotes are escaped', () => {
     const csv = usageToCsv(
-      [
-        {
-          user_id: 1,
-          username: 'a,"b"',
-          model_name: 'm',
-          bucket: '2026-12',
-          is_owner: true,
-          requests: 1,
-          tokens: 0,
-          quota: 0,
-        },
-      ],
-      String
+      [{ ...item, username: 'a,"b"', is_owner: true, quota: 0 }],
+      options
     )
-    expect(csv.split('\n')[1]).toBe('2026-12,"a,""b""",owner,m,1,0,0,0')
+    expect(csv.split('\n')[1]).toBe(
+      '2026-12-18,"a,""b""",owner,gpt-x,3,120,0.000000,0'
+    )
   })
+
+  test.each(['=1+1', '+cmd', '-2', '@SUM(A1)', '\tx', '\rx'])(
+    'a field starting with a formula character (%j) is neutralized',
+    (username) => {
+      const line = usageToCsv([{ ...item, username }], options).split('\n')[1]
+      const field = line.split(',')[1]
+      expect(field.replace(/^"/, '').startsWith("'")).toBe(true)
+    }
+  )
 })

@@ -48,15 +48,25 @@ export function WalletLimitsFields(props: WalletLimitsFieldsProps) {
   const totalInvalid = inputToLimit(props.value.total) === null
   const periodInvalid =
     props.value.periodType !== '' && inputToLimit(props.value.period) === null
+  const ids = {
+    total: `${props.idPrefix}-total`,
+    totalError: `${props.idPrefix}-total-error`,
+    periodLabel: `${props.idPrefix}-period-label`,
+    period: `${props.idPrefix}-period`,
+    periodError: `${props.idPrefix}-period-error`,
+  }
+  const invalidMessage = t(
+    'Enter a non-negative amount, or leave it empty for no limit'
+  )
 
   return (
     <div className='space-y-4'>
       <div className='space-y-2'>
-        <Label htmlFor={`${props.idPrefix}-total`}>
+        <Label htmlFor={ids.total}>
           {t('Total limit ({{currency}})', { currency })}
         </Label>
         <Input
-          id={`${props.idPrefix}-total`}
+          id={ids.total}
           type='number'
           min={0}
           step={step}
@@ -64,16 +74,26 @@ export function WalletLimitsFields(props: WalletLimitsFieldsProps) {
           value={props.value.total}
           disabled={props.disabled}
           aria-invalid={totalInvalid ? true : undefined}
+          aria-describedby={totalInvalid ? ids.totalError : undefined}
           onChange={(event) =>
             props.onChange({ ...props.value, total: event.target.value })
           }
           className='max-w-48'
         />
+        {totalInvalid && (
+          <p id={ids.totalError} className='text-destructive text-xs'>
+            {invalidMessage}
+          </p>
+        )}
       </div>
 
       <div className='space-y-2'>
-        <Label>{t('Period limit')}</Label>
-        <div className='flex gap-1' role='group' aria-label={t('Period limit')}>
+        <Label id={ids.periodLabel}>{t('Period limit')}</Label>
+        <div
+          className='flex gap-1'
+          role='group'
+          aria-labelledby={ids.periodLabel}
+        >
           {PERIOD_OPTIONS.map((option) => (
             <Button
               key={option.value || 'none'}
@@ -94,7 +114,7 @@ export function WalletLimitsFields(props: WalletLimitsFieldsProps) {
         </div>
         {props.value.periodType !== '' && (
           <Input
-            id={`${props.idPrefix}-period`}
+            id={ids.period}
             aria-label={t('Period limit amount ({{currency}})', { currency })}
             type='number'
             min={0}
@@ -103,11 +123,17 @@ export function WalletLimitsFields(props: WalletLimitsFieldsProps) {
             value={props.value.period}
             disabled={props.disabled}
             aria-invalid={periodInvalid ? true : undefined}
+            aria-describedby={periodInvalid ? ids.periodError : undefined}
             onChange={(event) =>
               props.onChange({ ...props.value, period: event.target.value })
             }
             className='max-w-48'
           />
+        )}
+        {periodInvalid && (
+          <p id={ids.periodError} className='text-destructive text-xs'>
+            {invalidMessage}
+          </p>
         )}
         <p className='text-muted-foreground text-xs'>
           {t(

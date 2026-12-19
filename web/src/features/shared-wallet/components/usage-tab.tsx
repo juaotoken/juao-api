@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import dayjs from 'dayjs'
+import type { TFunction } from 'i18next'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -25,18 +25,29 @@ import {
   StaticDataTable,
   type StaticDataTableColumn,
 } from '@/components/data-table'
+import { ErrorState } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatNumber, formatQuota } from '@/lib/format'
+import { getCurrencyLabel } from '@/lib/currency'
+import { formatNumber, formatQuota, quotaUnitsToDollars } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { getWalletMemberUsage } from '../api'
 import { usageToCsv } from '../lib/csv'
+import { beijingDate, beijingDayRange, type DayRangeError } from '../lib/range'
 import type { WalletUsageItem } from '../types'
 
 type Granularity = 'day' | 'month'
+
+function rangeErrorMessage(t: TFunction, error: DayRangeError): string {
+  if (error === 'end-before-start') {
+    return t('End date must not be earlier than start date')
+  }
+  if (error === 'too-long') return t('The date range cannot exceed 366 days')
+  return t('Please pick a valid start and end date')
+}
 
 function downloadCsv(filename: string, content: string) {
   const blob = new Blob([`\uFEFF${content}`], {
@@ -53,31 +64,30 @@ function downloadCsv(filename: string, content: string) {
 export function UsageTab() {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  // Dates are Beijing calendar days, matching how the backend buckets usage.
   const [startDate, setStartDate] = useState(
-    dayjs().startOf('month').format('YYYY-MM-DD')
+    () => `${beijingDate(new Date()).slice(0, 8)}01`
   )
-  const [endDate, setEndDate] = useState(dayjs().format('YYYY-MM-DD'))
+  const [endDate, setEndDate] = useState(() => beijingDate(new Date()))
   const [granularity, setGranularity] = useState<Granularity>('day')
 
-  const range = useMemo(() => {
-    const start = dayjs(startDate).startOf('day').unix()
-    const end = dayjs(endDate).add(1, 'day').startOf('day').unix()
-    return { start, end, valid: start > 0 && end > start }
-  }, [startDate, endDate])
+  const range = useMemo(
+    () => beijingDayRange(startDate, endDate),
+    [startDate, endDate]
+  )
+  const rangeError = 'error' in range ? range.error : null
+  const start = 'error' in range ? 0 : range.start
+  const end = 'error' in range ? 0 : range.end
 
   const query = useQuery({
-    queryKey: ['wallet-members', 'usage', range.start, range.end, granularity],
-    enabled: range.valid,
+    queryKey: ['wallet-members', 'usage', start, end, granularity],
+    enabled: rangeError === null,
     queryFn: async () =>
       requireServerSuccess(
-        await getWalletMemberUsage({
-          start: range.start,
-          end: range.end,
-          granularity,
-        })
+        await getWalletMemberUsage({ start, end, granularity })
       ).data,
   })
-  const items = query.data ?? []
+  const items = rangeError === null ? (query.data ?? []) : []
   const totalQuota = items.reduce((sum, item) => sum + item.quota, 0)
 
   const columns: StaticDataTableColumn<WalletUsageItem>[] = [
@@ -102,6 +112,27 @@ export function UsageTab() {
     { id: 'quota', header: t('Amount'), cell: (i) => formatQuota(i.quota) },
   ]
 
+  const renderResult = () => {
+    if (rangeError !== null) return null
+    if (query.isError) {
+      return (
+        <ErrorState
+          title={t('Failed to load consumption summary')}
+          onRetry={() => void query.refetch()}
+        />
+      )
+    }
+    return (
+      <StaticDataTable
+        columns={columns}
+        data={items}
+        getRowKey={(i) => `${i.bucket}-${i.user_id}-${i.model_name}`}
+        empty={!query.isLoading && items.length === 0}
+        emptyContent={query.isLoading ? t('Loading...') : t('No data')}
+      />
+    )
+  }
+
   return (
     <div className='space-y-3'>
       <div className='flex flex-wrap items-end gap-3'>
@@ -111,6 +142,10 @@ export function UsageTab() {
             id='wallet-usage-start'
             type='date'
             value={startDate}
+            aria-invalid={rangeError !== null ? true : undefined}
+            aria-describedby={
+              rangeError !== null ? 'wallet-usage-range-error' : undefined
+            }
             onChange={(event) => setStartDate(event.target.value)}
           />
         </div>
@@ -120,6 +155,10 @@ export function UsageTab() {
             id='wallet-usage-end'
             type='date'
             value={endDate}
+            aria-invalid={rangeError !== null ? true : undefined}
+            aria-describedby={
+              rangeError !== null ? 'wallet-usage-range-error' : undefined
+            }
             onChange={(event) => setEndDate(event.target.value)}
           />
         </div>
@@ -143,26 +182,32 @@ export function UsageTab() {
           onClick={() =>
             downloadCsv(
               `member-usage-${startDate}-${endDate}.csv`,
-              usageToCsv(items, formatQuota)
+              usageToCsv(items, {
+                currency: getCurrencyLabel(),
+                amountOf: quotaUnitsToDollars,
+              })
             )
           }
         >
           {t('Export CSV')}
         </Button>
       </div>
+      {rangeError !== null && (
+        <p
+          id='wallet-usage-range-error'
+          role='alert'
+          className='text-destructive text-sm'
+        >
+          {rangeErrorMessage(t, rangeError)}
+        </p>
+      )}
       <p className='text-muted-foreground text-xs'>
         {t(
-          'Totals per account (you and your members), model and date. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.'
+          'Totals per account (you and your members), model and date in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.'
         )}
         {items.length > 0 && ` ${t('Total')}: ${formatQuota(totalQuota)}`}
       </p>
-      <StaticDataTable
-        columns={columns}
-        data={items}
-        getRowKey={(i) => `${i.bucket}-${i.user_id}-${i.model_name}`}
-        empty={!query.isLoading && items.length === 0}
-        emptyContent={query.isLoading ? t('Loading...') : t('No data')}
-      />
+      {renderResult()}
     </div>
   )
 }

@@ -16,15 +16,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import {
+  getCoreRowModel,
+  useReactTable,
+  type PaginationState,
+} from '@tanstack/react-table'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
+  DataTablePagination,
   StaticDataTable,
   type StaticDataTableColumn,
 } from '@/components/data-table'
-import { Button } from '@/components/ui/button'
+import { ErrorState } from '@/components/error-state'
 import { formatQuota, formatTimestamp } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
@@ -35,17 +41,47 @@ const PAGE_SIZE = 20
 
 export function CreditsTab() {
   const { t } = useTranslation()
-  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: PAGE_SIZE,
+  })
   const query = useQuery({
-    queryKey: ['wallet-members', 'credits', page],
+    queryKey: [
+      'wallet-members',
+      'credits',
+      pagination.pageIndex,
+      pagination.pageSize,
+    ],
     queryFn: async () =>
       requireServerSuccess(
-        await getWalletMemberCredits({ page, pageSize: PAGE_SIZE })
+        await getWalletMemberCredits({
+          page: pagination.pageIndex + 1,
+          pageSize: pagination.pageSize,
+        })
       ).data,
+    placeholderData: keepPreviousData,
   })
   const items = query.data?.items ?? []
   const total = query.data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const lastPageIndex = Math.max(0, Math.ceil(total / pagination.pageSize) - 1)
+
+  // The list can shrink while the owner is on a later page; step back to the
+  // last page that still has rows instead of showing an empty page.
+  useEffect(() => {
+    if (query.isPlaceholderData || pagination.pageIndex <= lastPageIndex) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPagination((current) => ({ ...current, pageIndex: lastPageIndex }))
+  }, [lastPageIndex, pagination.pageIndex, query.isPlaceholderData])
+
+  const table = useReactTable({
+    data: items,
+    columns: [],
+    getCoreRowModel: getCoreRowModel(),
+    manualPagination: true,
+    rowCount: total,
+    state: { pagination },
+    onPaginationChange: setPagination,
+  })
 
   const sourceLabel = (source: string) =>
     source === 'redemption' ? t('Redemption code') : t('Online top-up')
@@ -65,8 +101,22 @@ export function CreditsTab() {
     },
   ]
 
+  if (query.isError) {
+    return (
+      <ErrorState
+        title={t('Failed to load member top-ups')}
+        onRetry={() => void query.refetch()}
+      />
+    )
+  }
+
   return (
     <div className='space-y-3'>
+      <p className='text-muted-foreground text-xs'>
+        {t(
+          'Members cannot top up. Records here are orders a member placed before joining the shared wallet that were paid afterwards.'
+        )}
+      </p>
       <StaticDataTable
         columns={columns}
         data={items}
@@ -74,29 +124,7 @@ export function CreditsTab() {
         empty={!query.isLoading && items.length === 0}
         emptyContent={query.isLoading ? t('Loading...') : t('No data')}
       />
-      {total > PAGE_SIZE && (
-        <div className='flex items-center justify-end gap-2 text-sm'>
-          <Button
-            size='sm'
-            variant='outline'
-            disabled={page <= 1}
-            onClick={() => setPage(page - 1)}
-          >
-            {t('Previous')}
-          </Button>
-          <span>
-            {page} / {pageCount}
-          </span>
-          <Button
-            size='sm'
-            variant='outline'
-            disabled={page >= pageCount}
-            onClick={() => setPage(page + 1)}
-          >
-            {t('Next')}
-          </Button>
-        </div>
-      )}
+      {total > pagination.pageSize && <DataTablePagination table={table} />}
     </div>
   )
 }

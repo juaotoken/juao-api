@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -42,11 +42,11 @@ interface MemberLimitsDialogProps {
 export function MemberLimitsDialog(props: MemberLimitsDialogProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [form, setForm] = useState<WalletLimitsForm | null>(null)
-
-  useEffect(() => {
-    setForm(props.member ? limitsToForm(props.member) : null)
-  }, [props.member])
+  // The parent remounts this dialog per member (key), so the form is
+  // initialised once from the member it was opened for.
+  const [form, setForm] = useState<WalletLimitsForm | null>(() =>
+    props.member ? limitsToForm(props.member) : null
+  )
 
   const limits = form ? formToLimits(form) : null
   const mutation = useMutation({

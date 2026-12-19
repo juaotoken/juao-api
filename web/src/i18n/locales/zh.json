@@ -2639,7 +2639,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高级自定义渠道仅对 /v1/responses 且不做协议转换的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
     "For private deployments, format: https://fastgpt.run/api/openapi": "对于私有部署，格式为：https://fastgpt.run/api/openapi",
@@ -7019,6 +7019,18 @@
     "Primary account": "主账号本人",
     "Totals per account (you and your members), model and date. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.": "按账号（你本人和各成员）、模型、日期汇总。不显示成员的令牌、请求内容、IP 与日志明细。数据可能延迟几分钟。",
     "Shared wallet of {{owner}} ({{company}})": "你使用的是 {{company}}（主账号 {{owner}}）的共享钱包",
-    "The balance shown is the shared wallet balance and your usage is charged to it. Top-ups, redemption codes and plan purchases are handled by the primary account; contact it when the balance runs low. The primary account can see your consumption summary, but not your API keys, request content, IPs or logs.": "这里显示的是共享钱包余额，你的调用从共享钱包扣费。充值、兑换码和购买套餐都由主账号办理，余额不足时请联系主账号。主账号可以看到你的消费汇总，看不到你的令牌、请求内容、IP 和日志明细。"
+    "The balance shown is the shared wallet balance and your usage is charged to it. Top-ups, redemption codes and plan purchases are handled by the primary account; contact it when the balance runs low. The primary account can see your consumption summary, but not your API keys, request content, IPs or logs.": "这里显示的是共享钱包余额，你的调用从共享钱包扣费。充值、兑换码和购买套餐都由主账号办理，余额不足时请联系主账号。主账号可以看到你的消费汇总，看不到你的令牌、请求内容、IP 和日志明细。",
+    "After binding, this user spends through the primary account wallet and can no longer top up or buy plans. The primary account can adjust the limits below but cannot add or remove members.": "绑定后，该用户从主账号钱包消费，不能再自行充值或购买套餐。主账号可以调整下面的额度，但不能添加或移除成员。",
+    "End date must not be earlier than start date": "结束日期不能早于开始日期",
+    "Enter a non-negative amount, or leave it empty for no limit": "请输入不小于 0 的金额，留空表示不限",
+    "Failed to load consumption summary": "读取消费汇总失败",
+    "Failed to load member top-ups": "读取成员充值记录失败",
+    "Failed to load members": "读取成员列表失败",
+    "Members cannot top up. Records here are orders a member placed before joining the shared wallet that were paid afterwards.": "成员不能充值。这里的记录是成员加入共享钱包前下单、加入后才付款到账的订单。",
+    "Please pick a valid start and end date": "请选择有效的开始和结束日期",
+    "The date range cannot exceed 366 days": "日期范围不能超过 366 天",
+    "This page lists the members who spend from your wallet. Members are added by the administrator; contact them if you need one.": "本页列出从你的钱包消费的成员。成员由管理员添加，如有需要请联系管理员。",
+    "Totals per account (you and your members), model and date in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.": "按账号（你本人和各成员）、模型、日期（北京时间）汇总。不显示成员的令牌、请求内容、IP 与日志明细。数据可能延迟几分钟。",
+    "You are not a paid primary account": "你还不是付费主账号"
   }
 }

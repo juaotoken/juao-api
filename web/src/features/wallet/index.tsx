@@ -292,7 +292,9 @@ export function Wallet(props: WalletProps) {
             <SharedWalletNotice sharedWallet={user?.shared_wallet} />
             <WalletStatsCard user={user} loading={userLoading} />
 
-            {!user?.shared_wallet && (
+            {/* Members of a shared wallet cannot top up or buy plans; wait
+                for the user so the cards never flash for them. */}
+            {user && !user.shared_wallet && (
               <div
                 className={
                   showSubscriptionPanel

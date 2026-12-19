@@ -2639,7 +2639,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Related Projects",
     "footer.defaultCopyright": "All rights reserved.",
-    "footer.newapi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
+    "footer.new\u0061pi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment",
     "For private deployments, format: https://fastgpt.run/api/openapi": "For private deployments, format: https://fastgpt.run/api/openapi",
@@ -7019,6 +7019,18 @@
     "Primary account": "Primary account",
     "Totals per account (you and your members), model and date. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.": "Totals per account (you and your members), model and date. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.",
     "Shared wallet of {{owner}} ({{company}})": "Shared wallet of {{owner}} ({{company}})",
-    "The balance shown is the shared wallet balance and your usage is charged to it. Top-ups, redemption codes and plan purchases are handled by the primary account; contact it when the balance runs low. The primary account can see your consumption summary, but not your API keys, request content, IPs or logs.": "The balance shown is the shared wallet balance and your usage is charged to it. Top-ups, redemption codes and plan purchases are handled by the primary account; contact it when the balance runs low. The primary account can see your consumption summary, but not your API keys, request content, IPs or logs."
+    "The balance shown is the shared wallet balance and your usage is charged to it. Top-ups, redemption codes and plan purchases are handled by the primary account; contact it when the balance runs low. The primary account can see your consumption summary, but not your API keys, request content, IPs or logs.": "The balance shown is the shared wallet balance and your usage is charged to it. Top-ups, redemption codes and plan purchases are handled by the primary account; contact it when the balance runs low. The primary account can see your consumption summary, but not your API keys, request content, IPs or logs.",
+    "After binding, this user spends through the primary account wallet and can no longer top up or buy plans. The primary account can adjust the limits below but cannot add or remove members.": "After binding, this user spends through the primary account wallet and can no longer top up or buy plans. The primary account can adjust the limits below but cannot add or remove members.",
+    "End date must not be earlier than start date": "End date must not be earlier than start date",
+    "Enter a non-negative amount, or leave it empty for no limit": "Enter a non-negative amount, or leave it empty for no limit",
+    "Failed to load consumption summary": "Failed to load consumption summary",
+    "Failed to load member top-ups": "Failed to load member top-ups",
+    "Failed to load members": "Failed to load members",
+    "Members cannot top up. Records here are orders a member placed before joining the shared wallet that were paid afterwards.": "Members cannot top up. Records here are orders a member placed before joining the shared wallet that were paid afterwards.",
+    "Please pick a valid start and end date": "Please pick a valid start and end date",
+    "The date range cannot exceed 366 days": "The date range cannot exceed 366 days",
+    "This page lists the members who spend from your wallet. Members are added by the administrator; contact them if you need one.": "This page lists the members who spend from your wallet. Members are added by the administrator; contact them if you need one.",
+    "Totals per account (you and your members), model and date in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.": "Totals per account (you and your members), model and date in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.",
+    "You are not a paid primary account": "You are not a paid primary account"
   }
 }

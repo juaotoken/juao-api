@@ -73,4 +73,40 @@ describe('shared wallet limit conversion', () => {
     }
     expect(formToLimits(limitsToForm(limits))).toEqual(limits)
   })
+
+  test('unchanged non-integer limits keep their exact quota on save', () => {
+    const limits = {
+      total_limit: 1234567,
+      period_type: 'day' as const,
+      period_limit: 7654321,
+    }
+    const form = limitsToForm(limits)
+    expect(formToLimits(form)).toEqual(limits)
+  })
+
+  test('a changed field is re-parsed while untouched ones stay exact', () => {
+    const limits = {
+      total_limit: 1234567,
+      period_type: 'day' as const,
+      period_limit: 7654321,
+    }
+    const form = { ...limitsToForm(limits), period: '10' }
+    expect(formToLimits(form)).toEqual({
+      total_limit: 1234567,
+      period_type: 'day',
+      period_limit: parseQuotaFromDollars(10),
+    })
+  })
+
+  test('switching period type re-parses the period amount', () => {
+    const limits = {
+      total_limit: -1,
+      period_type: 'day' as const,
+      period_limit: 7654321,
+    }
+    const form = { ...limitsToForm(limits), periodType: 'month' as const }
+    expect(formToLimits(form)?.period_limit).toBe(
+      inputToLimit(limitToInput(7654321))
+    )
+  })
 })

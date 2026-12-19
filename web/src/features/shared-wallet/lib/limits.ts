@@ -25,6 +25,8 @@ export interface WalletLimitsForm {
   total: string
   periodType: WalletPeriodType
   period: string
+  /** Limits the form was loaded from; untouched fields keep these exact values. */
+  original?: WalletMemberLimits
 }
 
 export const UNLIMITED = -1
@@ -51,15 +53,38 @@ export function limitsToForm(limits: WalletMemberLimits): WalletLimitsForm {
     total: limitToInput(limits.total_limit),
     periodType: limits.period_type,
     period: limitToInput(limits.period_limit),
+    original: limits,
   }
+}
+
+/**
+ * The display amount is rounded, so re-parsing an untouched field would drift
+ * the stored quota. Keep the original value when the text was not edited.
+ */
+function resolveLimit(
+  text: string,
+  originalLimit: number | undefined
+): number | null {
+  if (originalLimit !== undefined && text === limitToInput(originalLimit)) {
+    return originalLimit
+  }
+  return inputToLimit(text)
 }
 
 /** Form → API payload, or null when an amount is invalid. */
 export function formToLimits(
   form: WalletLimitsForm
 ): WalletMemberLimits | null {
-  const total = inputToLimit(form.total)
-  const period = form.periodType === '' ? UNLIMITED : inputToLimit(form.period)
+  const original = form.original
+  const total = resolveLimit(form.total, original?.total_limit)
+  let period: number | null = UNLIMITED
+  if (form.periodType !== '') {
+    const samePeriodType = original?.period_type === form.periodType
+    period = resolveLimit(
+      form.period,
+      samePeriodType ? original?.period_limit : undefined
+    )
+  }
   if (total === null || period === null) return null
   return {
     total_limit: total,

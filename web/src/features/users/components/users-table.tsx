@@ -100,7 +100,9 @@ export function UsersTable() {
   const {
     value: groupFilter,
     inputValue: groupFilterInput,
-    setInputValue: setGroupFilterInput,
+    onChange: onGroupFilterChange,
+    onCompositionStart: onGroupFilterCompositionStart,
+    onCompositionEnd: onGroupFilterCompositionEnd,
   } = useDebouncedColumnFilter({
     columnFilters,
     columnId: 'group',
@@ -109,7 +111,9 @@ export function UsersTable() {
   const {
     value: remarkFilter,
     inputValue: remarkFilterInput,
-    setInputValue: setRemarkFilterInput,
+    onChange: onRemarkFilterChange,
+    onCompositionStart: onRemarkFilterCompositionStart,
+    onCompositionEnd: onRemarkFilterCompositionEnd,
   } = useDebouncedColumnFilter({
     columnFilters,
     columnId: '_remarkSearch',
@@ -118,7 +122,9 @@ export function UsersTable() {
   const {
     value: companyFilter,
     inputValue: companyFilterInput,
-    setInputValue: setCompanyFilterInput,
+    onChange: onCompanyFilterChange,
+    onCompositionStart: onCompanyFilterCompositionStart,
+    onCompositionEnd: onCompanyFilterCompositionEnd,
   } = useDebouncedColumnFilter({
     columnFilters,
     columnId: '_companySearch',
@@ -259,21 +265,27 @@ export function UsersTable() {
               placeholder={t('Filter by group')}
               aria-label={t('Filter by group')}
               value={groupFilterInput}
-              onChange={(e) => setGroupFilterInput(e.target.value)}
+              onChange={onGroupFilterChange}
+              onCompositionStart={onGroupFilterCompositionStart}
+              onCompositionEnd={onGroupFilterCompositionEnd}
               className='w-full sm:w-40 lg:w-48'
             />
             <Input
               placeholder={t('Filter by remark')}
               aria-label={t('Filter by remark')}
               value={remarkFilterInput}
-              onChange={(e) => setRemarkFilterInput(e.target.value)}
+              onChange={onRemarkFilterChange}
+              onCompositionStart={onRemarkFilterCompositionStart}
+              onCompositionEnd={onRemarkFilterCompositionEnd}
               className='w-full sm:w-40 lg:w-48'
             />
             <Input
               placeholder={t('Filter by company')}
               aria-label={t('Filter by company')}
               value={companyFilterInput}
-              onChange={(e) => setCompanyFilterInput(e.target.value)}
+              onChange={onCompanyFilterChange}
+              onCompositionStart={onCompanyFilterCompositionStart}
+              onCompositionEnd={onCompanyFilterCompositionEnd}
               className='w-full sm:w-40 lg:w-48'
             />
           </>

@@ -18,32 +18,45 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { WalletUsageItem } from '../types'
 
-function csvField(value: string | number): string {
-  const text = String(value)
-  if (!/[",\n\r]/.test(text)) return text
-  return `"${text.replaceAll('"', '""')}"`
+/** Spreadsheet apps execute cells starting with these as formulas. */
+const FORMULA_PREFIX = /^[=+\-@\t\r]/
+
+function csvText(value: string): string {
+  const safe = FORMULA_PREFIX.test(value) ? `'${value}` : value
+  if (!/[",\n\r]/.test(safe)) return safe
+  return `"${safe.replaceAll('"', '""')}"`
 }
 
-/** Member usage summary → CSV (header + one line per item). */
+interface UsageCsvOptions {
+  /** Currency label used in the amount header, e.g. CNY. */
+  currency: string
+  /** Quota units → amount in the display currency (unrounded number). */
+  amountOf: (quota: number) => number
+}
+
+/**
+ * Member usage summary → CSV (header + one line per item). Amounts are plain
+ * numbers so spreadsheets can sum them; text fields are formula-safe.
+ */
 export function usageToCsv(
   items: WalletUsageItem[],
-  formatAmount: (quota: number) => string
+  options: UsageCsvOptions
 ): string {
-  const lines = ['date,account,account_type,model,requests,tokens,amount,quota']
+  const lines = [
+    `date,account,account_type,model,requests,tokens,amount_${csvText(options.currency)},quota`,
+  ]
   for (const item of items) {
     lines.push(
       [
-        item.bucket,
-        item.username,
+        csvText(item.bucket),
+        csvText(item.username),
         item.is_owner ? 'owner' : 'member',
-        item.model_name,
-        item.requests,
-        item.tokens,
-        formatAmount(item.quota),
-        item.quota,
-      ]
-        .map(csvField)
-        .join(',')
+        csvText(item.model_name),
+        String(item.requests),
+        String(item.tokens),
+        options.amountOf(item.quota).toFixed(6),
+        String(item.quota),
+      ].join(',')
     )
   }
   return lines.join('\n')
