@@ -353,6 +353,17 @@ export type BillingSettings = {
   // section (saved via /api/option/waffo-pancake/save).
   WaffoPancakeStoreID: string
   WaffoPancakeProductID: string
+  // Official WeChat Pay / Alipay (keys ending in "Key" are write-only)
+  WeChatPayEnabled: boolean
+  WeChatPayH5Enabled: boolean
+  WeChatPayMchID: string
+  WeChatPayAppID: string
+  WeChatPayCertSerialNo: string
+  WeChatPayPublicKeyID: string
+  AlipayEnabled: boolean
+  AlipayWapEnabled: boolean
+  AlipaySandbox: boolean
+  AlipayAppID: string
   'checkin_setting.enabled': boolean
   'checkin_setting.min_quota': number
   'checkin_setting.max_quota': number

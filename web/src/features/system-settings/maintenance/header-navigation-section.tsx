@@ -31,6 +31,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Switch } from '@/components/ui/switch'
+import { CREATIVE_CENTER_URL } from '@/lib/external-links'
 
 import {
   SettingsControlChildren,
@@ -50,6 +51,7 @@ import {
 
 const headerNavSchema = z.object({
   home: z.boolean(),
+  creative: z.boolean(),
   console: z.boolean(),
   pricingEnabled: z.boolean(),
   pricingRequireAuth: z.boolean(),
@@ -69,6 +71,10 @@ type HeaderNavigationSectionProps = {
 const toFormValues = (config: HeaderNavModulesConfig): HeaderNavFormValues => ({
   home:
     config.home === undefined ? HEADER_NAV_DEFAULT.home : Boolean(config.home),
+  creative:
+    config.creative === undefined
+      ? HEADER_NAV_DEFAULT.creative
+      : Boolean(config.creative),
   console:
     config.console === undefined
       ? HEADER_NAV_DEFAULT.console
@@ -118,6 +124,7 @@ export function HeaderNavigationSection({
     const payload: HeaderNavModulesConfig = {
       ...config,
       home: values.home,
+      creative: values.creative,
       console: values.console,
       docs: values.docs,
       about: values.about,
@@ -157,6 +164,13 @@ export function HeaderNavigationSection({
       key: 'home',
       title: t('Home'),
       description: t('Landing page with system overview.'),
+    },
+    {
+      key: 'creative',
+      title: t('Creative Center'),
+      description: t('Opens {{url}} in a new tab.', {
+        url: CREATIVE_CENTER_URL,
+      }),
     },
     {
       key: 'console',

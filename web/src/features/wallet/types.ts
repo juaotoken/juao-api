@@ -158,6 +158,43 @@ export interface TopupInfo {
   payment_compliance_confirmed?: boolean
   /** Current compliance terms version */
   payment_compliance_terms_version?: string
+  /** Official WeChat Pay QR (Native); when off, 微信 uses epay */
+  enable_wechat_direct_pay?: boolean
+  /** Official WeChat Pay H5 for mobile browsers */
+  enable_wechat_direct_h5?: boolean
+  /** Official Alipay QR (当面付); when off, 支付宝 uses epay */
+  enable_alipay_direct_pay?: boolean
+  /** Official Alipay mobile website payment */
+  enable_alipay_direct_wap?: boolean
+}
+
+/** Direct payment scene: desktop QR code or mobile browser redirect */
+export type DirectPayScene = 'qr' | 'mobile'
+
+/** What a direct payment pays for */
+export type DirectPayKind = 'topup' | 'subscription'
+
+/** Order returned by the direct WeChat Pay / Alipay endpoints */
+export interface DirectPayOrder {
+  trade_no: string
+  /** Amount in yuan, e.g. "12.34" */
+  money: string
+  /** Unix seconds */
+  expire_at: number
+  payment_method: string
+  scene: DirectPayScene
+  /** QR code content (qr scene) */
+  code_url?: string
+  /** Page to open (mobile scene) */
+  pay_url?: string
+}
+
+export type DirectPayStatus = 'pending' | 'success' | 'failed' | 'expired'
+
+export interface DirectPayStatusData {
+  trade_no: string
+  status: DirectPayStatus
+  kind: DirectPayKind
 }
 
 /**

@@ -28,6 +28,7 @@ import { getSelf } from '@/lib/api'
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
+import { DirectPayDialog } from './components/dialogs/direct-pay-dialog'
 import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialog'
 import { TransferDialog } from './components/dialogs/transfer-dialog'
 import { RechargeFormCard } from './components/recharge-form-card'
@@ -42,11 +43,14 @@ import {
   useCreemPayment,
   useWaffoPayment,
   useWaffoPancakePayment,
+  useDirectPayment,
+  useDirectPayReturn,
 } from './hooks'
 import {
   getDefaultPaymentType,
   getMinTopupAmount,
   dispatchSelectedPayment,
+  isDirectPayMethod,
 } from './lib'
 import type {
   UserWalletData,
@@ -58,6 +62,8 @@ import type {
 
 interface WalletProps {
   initialShowHistory?: boolean
+  /** Set when returning from a mobile WeChat Pay / Alipay payment */
+  initialDirectTradeNo?: string
 }
 
 export function Wallet(props: WalletProps) {
@@ -109,6 +115,7 @@ export function Wallet(props: WalletProps) {
   const { processing: waffoProcessing, processWaffoPayment } = useWaffoPayment()
   const { processing: pancakeProcessing, processWaffoPancakePayment } =
     useWaffoPancakePayment()
+  const directPayment = useDirectPayment()
 
   // Fetch and refresh user data
   const fetchUser = useCallback(async () => {
@@ -129,6 +136,8 @@ export function Wallet(props: WalletProps) {
   useEffect(() => {
     fetchUser()
   }, [fetchUser])
+
+  useDirectPayReturn(props.initialDirectTradeNo, fetchUser)
 
   useEffect(() => {
     if (props.initialShowHistory) {
@@ -194,6 +203,18 @@ export function Wallet(props: WalletProps) {
   // Handle payment confirmation
   const handlePaymentConfirm = async () => {
     if (!selectedPaymentMethod) return
+
+    // Official WeChat Pay / Alipay when switched on; otherwise epay as before.
+    if (isDirectPayMethod(topupInfo, selectedPaymentMethod.type)) {
+      const started = await directPayment.start({
+        kind: 'topup',
+        paymentType: selectedPaymentMethod.type,
+        topupInfo,
+        amount: topupAmount,
+      })
+      if (started) setConfirmDialogOpen(false)
+      return
+    }
 
     const success = await dispatchSelectedPayment(
       selectedPaymentMethod,
@@ -366,7 +387,12 @@ export function Wallet(props: WalletProps) {
         paymentAmount={paymentAmount}
         paymentMethod={selectedPaymentMethod}
         calculating={calculating}
-        processing={processing || waffoProcessing || pancakeProcessing}
+        processing={
+          processing ||
+          waffoProcessing ||
+          pancakeProcessing ||
+          directPayment.starting
+        }
         discountRate={getDiscountRate()}
         usdExchangeRate={effectiveUsdExchangeRate}
       />
@@ -382,6 +408,16 @@ export function Wallet(props: WalletProps) {
       <BillingHistoryDialog
         open={billingDialogOpen}
         onOpenChange={setBillingDialogOpen}
+      />
+
+      <DirectPayDialog
+        order={directPayment.active?.order ?? null}
+        kind='topup'
+        onOpenChange={(open) => {
+          if (!open) directPayment.close()
+        }}
+        onPaid={() => void fetchUser()}
+        onRetry={() => void directPayment.retry()}
       />
 
       <CreemConfirmDialog

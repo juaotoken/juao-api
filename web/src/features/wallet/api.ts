@@ -39,6 +39,9 @@ import type {
   WaffoPaymentResponse,
   WaffoPancakePaymentRequest,
   WaffoPancakePaymentResponse,
+  DirectPayOrder,
+  DirectPayScene,
+  DirectPayStatusData,
 } from './types'
 
 // ============================================================================
@@ -50,6 +53,43 @@ import type {
  */
 export function isApiSuccess(response: ApiResponse): boolean {
   return response.success === true || response.message === 'success'
+}
+
+/**
+ * Official WeChat Pay / Alipay: create a top-up order. Returns code_url (qr
+ * scene) or pay_url (mobile scene).
+ */
+export async function requestDirectTopUp(
+  paymentType: string,
+  request: { amount: number; scene: DirectPayScene }
+): Promise<ApiResponse<DirectPayOrder>> {
+  const channel = paymentType === 'wxpay' ? 'wxpay' : 'alipay'
+  const res = await api.post(`/api/user/${channel}/pay`, request, {
+    skipBusinessError: true,
+  } as Record<string, unknown>)
+  return res.data
+}
+
+/** Official WeChat Pay / Alipay: create a subscription plan order. */
+export async function requestDirectSubscription(
+  paymentType: string,
+  request: { plan_id: number; scene: DirectPayScene }
+): Promise<ApiResponse<DirectPayOrder>> {
+  const channel = paymentType === 'wxpay' ? 'wxpay' : 'alipay'
+  const res = await api.post(`/api/subscription/${channel}/pay`, request, {
+    skipBusinessError: true,
+  } as Record<string, unknown>)
+  return res.data
+}
+
+/** Status of a direct payment order; the server queries the provider. */
+export async function getDirectPayStatus(
+  tradeNo: string
+): Promise<ApiResponse<DirectPayStatusData>> {
+  const res = await api.get('/api/user/direct-pay/status', {
+    params: { trade_no: tradeNo },
+  })
+  return res.data
 }
 
 /**

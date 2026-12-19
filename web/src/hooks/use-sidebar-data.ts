@@ -29,6 +29,7 @@ import {
   LayoutDashboard,
   ListTodo,
   MessageSquare,
+  Palette,
   PlugZap,
   Radio,
   ServerCog,
@@ -43,6 +44,7 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import type { SidebarData } from '@/components/layout/types'
+import { CREATIVE_CENTER_URL } from '@/lib/external-links'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -68,6 +70,12 @@ export function useSidebarData(): SidebarData {
             title: t('Playground'),
             url: '/playground',
             icon: FlaskConical,
+          },
+          {
+            title: t('Creative Center'),
+            url: CREATIVE_CENTER_URL,
+            icon: Palette,
+            external: true,
           },
           {
             title: t('Chat'),

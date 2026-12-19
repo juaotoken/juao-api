@@ -23,6 +23,7 @@ export type HeaderNavAccessConfig = {
 
 export type HeaderNavModulesConfig = {
   home: boolean
+  creative: boolean
   console: boolean
   pricing: HeaderNavAccessConfig
   rankings: HeaderNavAccessConfig
@@ -40,6 +41,7 @@ export type SidebarModulesAdminConfig = Record<string, SidebarSectionConfig>
 
 export const HEADER_NAV_DEFAULT: HeaderNavModulesConfig = {
   home: true,
+  creative: true,
   console: true,
   pricing: {
     enabled: true,

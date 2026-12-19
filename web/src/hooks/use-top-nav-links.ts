@@ -20,6 +20,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useStatus } from '@/hooks/use-status'
+import { CREATIVE_CENTER_URL } from '@/lib/external-links'
 import { parseHeaderNavModulesFromStatus } from '@/lib/nav-modules'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -65,6 +66,15 @@ export function useTopNavLinks(): TopNavLink[] {
   // Home
   if (modules?.home !== false) {
     links.push({ title: t('Home'), href: '/' })
+  }
+
+  // Creative Center (external, new tab)
+  if (modules?.creative !== false) {
+    links.push({
+      title: t('Creative Center'),
+      href: CREATIVE_CENTER_URL,
+      external: true,
+    })
   }
 
   // Console -> /dashboard (new console path)

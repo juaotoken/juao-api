@@ -23,6 +23,7 @@ import {
   DEFAULT_MIN_TOPUP,
 } from '../constants'
 import type { PaymentMethod, PresetAmount, TopupInfo } from '../types'
+import { hasDirectPay } from './direct-pay'
 
 // ============================================================================
 // Payment Processing Functions
@@ -175,7 +176,7 @@ export function getMinTopupAmount(topupInfo: TopupInfo | null): number {
     return DEFAULT_MIN_TOPUP
   }
 
-  if (topupInfo.enable_online_topup) {
+  if (topupInfo.enable_online_topup || hasDirectPay(topupInfo)) {
     return topupInfo.min_topup
   }
 
