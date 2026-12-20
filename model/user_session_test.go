@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/security_limits"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/assert"
@@ -54,12 +55,14 @@ func setupUserSessionTest(t *testing.T) {
 	common.UserSessionIssuanceLimit = common.DefaultUserSessionIssuanceLimit
 	common.UserSessionIssuanceWindowSeconds = int64(common.DefaultUserSessionIssuanceWindowSeconds)
 	common.UserSessionRevokedRetentionDays = common.DefaultUserSessionRevokedRetentionDays
+	security_limits.Apply(nil) // rebuild the runtime limits from the values above
 	t.Cleanup(func() {
 		common.RedisEnabled = oldRedisEnabled
 		common.UserSessionActiveLimit = oldActiveLimit
 		common.UserSessionIssuanceLimit = oldIssuanceLimit
 		common.UserSessionIssuanceWindowSeconds = oldIssuanceWindow
 		common.UserSessionRevokedRetentionDays = oldRevokedRetention
+		security_limits.Apply(nil)
 	})
 }
 

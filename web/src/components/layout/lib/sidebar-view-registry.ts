@@ -16,10 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { type TFunction } from 'i18next'
+import type { TFunction } from 'i18next'
 
 import { SYSTEM_SETTINGS_VIEW } from '../config/system-settings.config'
-import type { NavGroup, SidebarView } from '../types'
+import type { NavGroup, NavItem, SidebarView } from '../types'
 
 /**
  * Registered nested sidebar views.
@@ -56,4 +56,27 @@ export function getNavGroupsForPath(
 ): NavGroup[] | null {
   const view = resolveSidebarView(pathname)
   return view ? view.getNavGroups(t) : null
+}
+
+/**
+ * Keeps only the allowed links of a nested view for users below the view's
+ * restriction role, dropping groups and collapsibles that end up empty.
+ */
+export function restrictNavGroups(
+  groups: NavGroup[],
+  allowedUrls: string[]
+): NavGroup[] {
+  const allowed = (url: unknown) =>
+    typeof url === 'string' && allowedUrls.includes(url)
+  const restrictItem = (item: NavItem): NavItem[] => {
+    if (item.type === 'chat-presets') return []
+    if (item.items) {
+      const items = item.items.filter((sub) => allowed(sub.url))
+      return items.length > 0 ? [{ ...item, items }] : []
+    }
+    return allowed(item.url) ? [item] : []
+  }
+  return groups
+    .map((group) => ({ ...group, items: group.items.flatMap(restrictItem) }))
+    .filter((group) => group.items.length > 0)
 }

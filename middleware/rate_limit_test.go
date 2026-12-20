@@ -4,12 +4,14 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/security_limits"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
@@ -222,4 +224,97 @@ func TestRedisFailurePolicies(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, userResponse.Code)
 	assert.Empty(t, userResponse.Body.String())
 	assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/email", "192.0.2.62:12345").Code)
+}
+
+func TestConfigurableRateLimitsApplyWithoutRebuild(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Cleanup(func() { security_limits.Apply(nil) })
+
+	for _, backend := range []string{"memory", "redis"} {
+		t.Run(backend, func(t *testing.T) {
+			if backend == "redis" {
+				useRateLimitMiniRedis(t)
+			} else {
+				previous := common.RedisEnabled
+				common.RedisEnabled = false
+				t.Cleanup(func() { common.RedisEnabled = previous })
+			}
+			security_limits.Apply(map[string]string{"security_limits.gw.enabled": "true", "security_limits.gw.count": "2", "security_limits.gw.duration": "60"})
+			router := gin.New()
+			require.NoError(t, router.SetTrustedProxies(nil))
+			router.GET("/page", GlobalWebRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+			addr := "198.51.100." + map[string]string{"memory": "1", "redis": "2"}[backend] + ":1"
+			assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/page", addr).Code)
+			assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/page", addr).Code)
+			assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, "/page", addr).Code)
+
+			// Raising the limit takes effect on the next request.
+			security_limits.Apply(map[string]string{"security_limits.gw.enabled": "true", "security_limits.gw.count": "5", "security_limits.gw.duration": "60"})
+			assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/page", addr).Code)
+
+			// Disabling the limit lets everything through.
+			security_limits.Apply(map[string]string{"security_limits.gw.enabled": "false"})
+			for range 10 {
+				assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/page", addr).Code)
+			}
+		})
+	}
+}
+
+func TestGlobalAPIRateLimitExemptsHealthCheck(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	redisServer, _ := useRateLimitMiniRedis(t)
+	t.Cleanup(func() { security_limits.Apply(nil) })
+	security_limits.Apply(map[string]string{"security_limits.ga.enabled": "true", "security_limits.ga.count": "1", "security_limits.ga.duration": "60"})
+
+	router := gin.New()
+	require.NoError(t, router.SetTrustedProxies(nil))
+	api := router.Group("/api", GlobalAPIRateLimit())
+	api.GET("/status", func(c *gin.Context) { c.Status(http.StatusOK) })
+	api.GET("/other", func(c *gin.Context) { c.Status(http.StatusOK) })
+	addr := "203.0.113.5:1"
+
+	for range 5 {
+		assert.Equal(t, http.StatusOK, performRateLimitRequest(router, "/api/status", addr).Code)
+	}
+	assert.False(t, redisServer.Exists("rateLimit:v2:ip:GA:203.0.113.5"), "exempt probes must not consume the budget")
+	assert.Equal(t, http.StatusOK, performRateLimitRequest(router, "/api/other", addr).Code)
+	assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, "/api/other", addr).Code)
+
+	security_limits.Apply(map[string]string{"security_limits.ga.enabled": "true", "security_limits.ga.count": "1", "security_limits.ga.duration": "60", "security_limits.health_check.exempt": "false"})
+	assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, "/api/status", addr).Code)
+}
+
+func TestCriticalRateLimitLogsRejectedLoginUsername(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	useRateLimitMiniRedis(t)
+	t.Cleanup(func() { security_limits.Apply(nil) })
+	security_limits.Apply(map[string]string{"security_limits.ct.enabled": "true", "security_limits.ct.count": "1", "security_limits.ct.duration": "60"})
+
+	type logged struct{ ip, username, reason string }
+	var entries []logged
+	previous := recordLoginFailure
+	recordLoginFailure = func(_ context.Context, ip, username, reason, _ string) {
+		entries = append(entries, logged{ip, username, reason})
+	}
+	t.Cleanup(func() { recordLoginFailure = previous })
+
+	router := gin.New()
+	require.NoError(t, router.SetTrustedProxies(nil))
+	router.POST(loginPath, CriticalRateLimit(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	router.POST("/api/user/register", CriticalRateLimit(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	post := func(path string) int {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"username":"alice","password":"secret-pass"}`))
+		request.RemoteAddr = "192.0.2.77:1"
+		router.ServeHTTP(recorder, request)
+		return recorder.Code
+	}
+
+	assert.Equal(t, http.StatusOK, post(loginPath))
+	assert.Equal(t, http.StatusTooManyRequests, post(loginPath))
+	assert.Equal(t, http.StatusTooManyRequests, post("/api/user/register"))
+	require.Len(t, entries, 1, "only rejected password logins are logged")
+	assert.Equal(t, logged{"192.0.2.77", "alice", "rate_limited"}, entries[0])
 }

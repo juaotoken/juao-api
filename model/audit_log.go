@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/QuantumNous/new-api/common"
@@ -266,4 +267,17 @@ func ValidTokenFingerprint(value string) bool {
 		return false
 	}
 	return strings.Trim(value, "0123456789abcdef") == ""
+}
+
+// RecentAuditLogsByAction returns the newest audit rows with one of the
+// actions, looking back at most 180 days so the scan stays on the time index.
+func RecentAuditLogsByAction(actions []string, limit int) ([]AuditLog, error) {
+	var logs []AuditLog
+	since := time.Now().Unix() - 180*86400
+	err := LOG_DB.Model(&AuditLog{}).Where("created_at > ? AND action IN ?", since, actions).
+		Order("id DESC").Limit(limit).Find(&logs).Error
+	if logs == nil {
+		logs = []AuditLog{}
+	}
+	return logs, err
 }

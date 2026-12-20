@@ -487,6 +487,12 @@ const AUDIT_TEMPLATES: Record<string, string> = {
   'user.oauth_unbind': 'Removed an OAuth binding for the user',
   // System settings
   'option.update': 'Updated system setting {{key}}',
+  'security_limits.update': 'Changed access limit {{group}}',
+  'security_limits.reset': 'Restored default access limit {{group}}',
+  'security_limits.unblock':
+    'Cleared access limit counters for {{ip}}{{username}}',
+  'security_limits.revoke_sessions':
+    'Revoked {{revoked}} sessions of user {{username}}',
   'option.passkey_domains':
     'Updated Passkey domains: removed {{domains}}; affected {{known}}; unknown {{unknown}}',
   'option.passkey_domains_confirmed':

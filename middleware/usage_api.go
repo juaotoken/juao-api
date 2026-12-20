@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/security_limits"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -90,11 +91,11 @@ func UsageAPIAuth() func(c *gin.Context) {
 
 // usageAPIRateLimited runs a per-user limiter and gives its bare 429 the
 // API's JSON envelope with a message naming which limit was hit.
-func usageAPIRateLimited(limiter gin.HandlerFunc, message string) gin.HandlerFunc {
+func usageAPIRateLimited(limiter gin.HandlerFunc, message func() string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		limiter(c)
 		if c.IsAborted() && !c.Writer.Written() && c.Writer.Status() == http.StatusTooManyRequests {
-			abortUsageAPI(c, http.StatusTooManyRequests, message)
+			abortUsageAPI(c, http.StatusTooManyRequests, message())
 		}
 	}
 }
@@ -103,13 +104,18 @@ func usageAPIRateLimited(limiter gin.HandlerFunc, message string) gin.HandlerFun
 // Configurable via USAGE_QUERY_RATE_LIMIT / USAGE_QUERY_RATE_LIMIT_DURATION.
 func UsageQueryRateLimit() gin.HandlerFunc {
 	return usageAPIRateLimited(
-		userRateLimitFactory(common.UsageQueryRateLimitNum, common.UsageQueryRateLimitDuration, "UQ"),
-		fmt.Sprintf("查询过于频繁（每 %d 秒最多 %d 次），请稍后再试", common.UsageQueryRateLimitDuration, common.UsageQueryRateLimitNum))
+		userRateLimit(security_limits.UsageQuery, configuredRule(security_limits.UsageQuery)),
+		func() string {
+			r := security_limits.Current().Rate(security_limits.UsageQuery)
+			return fmt.Sprintf("查询过于频繁（每 %d 秒最多 %d 次），请稍后再试", r.Duration, r.Count)
+		})
 }
 
 // UsageExportRateLimit shares the dashboard export submit budget, so a user
 // cannot double it by mixing the page and the API.
 func UsageExportRateLimit() gin.HandlerFunc {
-	return usageAPIRateLimited(ExportRateLimit(),
-		fmt.Sprintf("导出提交过于频繁（每 %d 秒最多 %d 次），请稍后再试", common.ExportRateLimitDuration, common.ExportRateLimitNum))
+	return usageAPIRateLimited(ExportRateLimit(), func() string {
+		r := security_limits.Current().Rate(security_limits.Export)
+		return fmt.Sprintf("导出提交过于频繁（每 %d 秒最多 %d 次），请稍后再试", r.Duration, r.Count)
+	})
 }

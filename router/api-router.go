@@ -346,6 +346,18 @@ func SetApiRouter(router *gin.Engine) {
 			redemptionRoute.DELETE("/:id", controller.DeleteRedemption)
 		}
 		apiRouter.GET("/audit", middleware.DisableCache(), middleware.AdminAuth(), middleware.RequirePermission(authz.AuditRead), controller.GetAuditLogs)
+		securityLimitsRoute := apiRouter.Group("/security_limits", middleware.DisableCache(), middleware.AdminAuth())
+		{
+			securityLimitsRoute.GET("", middleware.RequirePermission(authz.SecurityLimitsRead), controller.GetSecurityLimits)
+			securityLimitsRoute.GET("/blocked", middleware.RequirePermission(authz.SecurityLimitsRead), controller.GetBlockedSecurityLimitSubjects)
+			securityLimitsRoute.GET("/lookup", middleware.RequirePermission(authz.SecurityLimitsRead), controller.LookupSecurityLimitSubject)
+			securityLimitsRoute.GET("/audits", middleware.RequirePermission(authz.SecurityLimitsRead), controller.GetSecurityLimitAudits)
+			securityLimitsRoute.GET("/users/:id/sessions", middleware.RequirePermission(authz.SecurityLimitsRead), controller.GetSecurityLimitUserSessions)
+			securityLimitsRoute.PUT("", middleware.RequirePermission(authz.SecurityLimitsConfigure), controller.UpdateSecurityLimits)
+			securityLimitsRoute.POST("/reset", middleware.RequirePermission(authz.SecurityLimitsConfigure), controller.ResetSecurityLimits)
+			securityLimitsRoute.POST("/unblock", middleware.RequirePermission(authz.SecurityLimitsUnblock), controller.UnblockSecurityLimitSubject)
+			securityLimitsRoute.POST("/users/:id/sessions/revoke", middleware.RequirePermission(authz.SecurityLimitsUnblock), controller.RevokeSecurityLimitUserSessions)
+		}
 		apiRouter.GET("/audit/self", middleware.DisableCache(), middleware.UserAuth(), controller.GetAuditLogs)
 		logRoute := apiRouter.Group("/log")
 		logRoute.GET("/", middleware.AdminAuth(), controller.GetAllLogs)

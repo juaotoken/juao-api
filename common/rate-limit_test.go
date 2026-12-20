@@ -148,3 +148,34 @@ func TestInMemoryRateLimiterConcurrentInitializationAndRequests(t *testing.T) {
 	assert.Len(t, limiter.store, 1)
 	assert.Equal(t, 10, limiter.store["client"].requests.length)
 }
+
+func TestInMemoryRateLimiterInspectAndClear(t *testing.T) {
+	var limiter InMemoryRateLimiter
+	limiter.Init(time.Minute)
+
+	_, ok := limiter.Peek("CT1.2.3.4", 60)
+	assert.False(t, ok)
+
+	require.True(t, limiter.Request("CT1.2.3.4", 2, 60))
+	require.True(t, limiter.Request("CT1.2.3.4", 2, 60))
+	require.False(t, limiter.Request("CT1.2.3.4", 2, 60))
+	require.True(t, limiter.Request("GA1.2.3.4", 2, 60))
+
+	state, ok := limiter.Peek("CT1.2.3.4", 60)
+	require.True(t, ok)
+	assert.Equal(t, 2, state.Count)
+	assert.InDelta(t, time.Now().Unix(), state.Oldest, 2)
+
+	listed := limiter.Snapshot("CT", 60)
+	require.Len(t, listed, 1)
+	assert.Equal(t, "CT1.2.3.4", listed[0].Key)
+	assert.Equal(t, 2, listed[0].Count)
+
+	assert.True(t, limiter.Clear("CT1.2.3.4"))
+	assert.False(t, limiter.Clear("CT1.2.3.4"))
+	assert.True(t, limiter.Request("CT1.2.3.4", 2, 60), "cleared key must be admitted again")
+
+	limiter.deleteExpiredEntries(time.Now().Add(2 * time.Minute))
+	assert.Empty(t, limiter.store)
+	assert.Equal(t, 0, limiter.lru.Len())
+}

@@ -20,7 +20,10 @@ import { useLocation } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { resolveSidebarView } from '@/components/layout/lib/sidebar-view-registry'
+import {
+  resolveSidebarView,
+  restrictNavGroups,
+} from '@/components/layout/lib/sidebar-view-registry'
 import type { NavGroup, ResolvedSidebarView } from '@/components/layout/types'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
@@ -67,10 +70,16 @@ export function useSidebarView(): ResolvedSidebarView {
   const view = resolveSidebarView(pathname)
 
   if (view) {
+    const navGroups = view.getNavGroups(t)
+    const restricted =
+      view.restriction !== undefined &&
+      (userRole ?? ROLE.GUEST) < view.restriction.belowRole
     return {
       key: view.id,
       view,
-      navGroups: view.getNavGroups(t),
+      navGroups: restricted
+        ? restrictNavGroups(navGroups, view.restriction?.allowedUrls ?? [])
+        : navGroups,
     }
   }
 

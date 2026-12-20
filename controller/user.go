@@ -70,6 +70,7 @@ func Login(c *gin.Context) {
 		}
 		password, err = common.DecryptPassword(loginRequest.PasswordEncrypted, loginRequest.EncryptionKeyID)
 		if err != nil {
+			service.RecordLoginFailure(c.Request.Context(), c.ClientIP(), username, model.LoginFailureWrongPassword, c.Request.UserAgent())
 			common.ApiErrorI18n(c, i18n.MsgUserUsernameOrPasswordError)
 			return
 		}
@@ -91,6 +92,9 @@ func Login(c *gin.Context) {
 		case errors.Is(err, model.ErrUserEmptyCredentials):
 			common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		default:
+			if reason := model.LoginFailureReason(err); reason != "" {
+				service.RecordLoginFailure(c.Request.Context(), c.ClientIP(), username, reason, c.Request.UserAgent())
+			}
 			common.ApiErrorI18n(c, i18n.MsgUserUsernameOrPasswordError)
 		}
 		return

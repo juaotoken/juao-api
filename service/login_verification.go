@@ -137,7 +137,7 @@ func VerifyLoginCode(token, code, ip, userAgent string) (*AuthBundle, *LegacyGit
 		return nil, nil, err
 	}
 	if err := VerifyTwoFactorCode(twoFA, code); err != nil {
-		return nil, nil, err
+		return nil, nil, &LoginCodeError{UserID: verification.State.UserID, Err: err}
 	}
 	return CompleteLoginVerification(token, verification, VerificationMethodTwoFA, ip, userAgent)
 }
@@ -187,3 +187,13 @@ func CompleteLoginVerification(token string, verification *LoginVerification, me
 	}
 	return bundle, migration, nil
 }
+
+// LoginCodeError marks a rejected second-factor code during login so the
+// caller can log the attempt. It unwraps to the original error.
+type LoginCodeError struct {
+	UserID int
+	Err    error
+}
+
+func (e *LoginCodeError) Error() string { return e.Err.Error() }
+func (e *LoginCodeError) Unwrap() error { return e.Err }

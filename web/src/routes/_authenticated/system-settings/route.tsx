@@ -19,14 +19,20 @@ For commercial licensing, please contact support@quantumnous.com
 import { createFileRoute, redirect } from '@tanstack/react-router'
 
 import { SystemSettings } from '@/features/system-settings'
+import { ACCESS_LIMITS_PATH } from '@/features/system-settings/security-limits/lib/limits'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
 export const Route = createFileRoute('/_authenticated/system-settings')({
-  beforeLoad: () => {
+  beforeLoad: ({ location }) => {
     const { auth } = useAuthStore.getState()
-
-    if (auth.user?.role !== ROLE.SUPER_ADMIN) {
+    const role = auth.user?.role ?? ROLE.GUEST
+    // Admins may open only the access limits page; it has its own API and
+    // permission checks. Every other system setting stays root-only.
+    if (role >= ROLE.ADMIN && location.pathname === ACCESS_LIMITS_PATH) {
+      return
+    }
+    if (role !== ROLE.SUPER_ADMIN) {
       throw redirect({
         to: '/403',
       })

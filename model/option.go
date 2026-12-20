@@ -230,9 +230,14 @@ func loadOptionsFromDatabase() {
 	}()
 	passkeyOptionMutex.Lock()
 	defer passkeyOptionMutex.Unlock()
-	options, _ := AllOption()
+	options, loadErr := AllOption()
 	passkeyOptions := make(map[string]string)
+	securityLimitRows := make(map[string]string)
 	for _, option := range options {
+		if IsSecurityLimitOption(option.Key) {
+			securityLimitRows[option.Key] = option.Value
+			continue
+		}
 		if IsPasskeyDomainOption(option.Key) {
 			passkeyOptions[option.Key] = option.Value
 			continue
@@ -243,6 +248,10 @@ func loadOptionsFromDatabase() {
 		}
 	}
 	applyPasskeyDomainOptions(passkeyOptions)
+	// A failed read must not wipe the admin overrides back to the baseline.
+	if loadErr == nil {
+		applySecurityLimitRows(securityLimitRows)
+	}
 }
 
 func SyncOptions(frequency int) {
@@ -254,6 +263,9 @@ func SyncOptions(frequency int) {
 }
 
 func validateOptionValue(key string, value string) error {
+	if IsSecurityLimitOption(key) {
+		return fmt.Errorf("%s 只能在「安全与限制」页面修改", key)
+	}
 	if err := operation_setting.ValidateQuotaOption(key, value); err != nil {
 		return err
 	}

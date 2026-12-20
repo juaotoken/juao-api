@@ -1112,18 +1112,47 @@ func (user *User) ValidateAndFill() (err error) {
 	err = DB.Where("username = ? OR email = ?", username, username).First(user).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrInvalidCredentials
+			return invalidCredentials(LoginFailureUserNotFound)
 		}
 		return fmt.Errorf("%w: %v", ErrDatabase, err)
 	}
 	if user.Password == "" {
-		return ErrInvalidCredentials
+		return invalidCredentials(LoginFailureWrongPassword)
 	}
-	okay := common.ValidatePasswordAndHash(password, user.Password)
-	if !okay || user.Status != common.UserStatusEnabled {
-		return ErrInvalidCredentials
+	if !common.ValidatePasswordAndHash(password, user.Password) {
+		return invalidCredentials(LoginFailureWrongPassword)
+	}
+	if user.Status != common.UserStatusEnabled {
+		return invalidCredentials(LoginFailureUserDisabled)
 	}
 	return nil
+}
+
+// Login failure reasons for the internal login failure log. Callers still
+// receive the single ErrInvalidCredentials so responses do not reveal which
+// case occurred.
+const (
+	LoginFailureWrongPassword = "wrong_password"
+	LoginFailureUserNotFound  = "user_not_found"
+	LoginFailureUserDisabled  = "user_disabled"
+	LoginFailureTwoFA         = "2fa_failed"
+	LoginFailureRateLimited   = "rate_limited"
+)
+
+type credentialError struct{ reason string }
+
+func (e *credentialError) Error() string        { return ErrInvalidCredentials.Error() }
+func (e *credentialError) Is(target error) bool { return target == ErrInvalidCredentials }
+
+func invalidCredentials(reason string) error { return &credentialError{reason: reason} }
+
+// LoginFailureReason returns the internal reason behind ErrInvalidCredentials, or "".
+func LoginFailureReason(err error) string {
+	var credErr *credentialError
+	if errors.As(err, &credErr) {
+		return credErr.reason
+	}
+	return ""
 }
 
 func (user *User) FillUserById() error {

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/security_limits"
 	"gorm.io/gorm"
 )
 
@@ -68,17 +69,18 @@ func CreateUserSessionFromLoginFlow(token string, session *UserSession, validate
 			return err
 		}
 		now := time.Now().Unix()
+		limits := security_limits.Current()
 		var activeCount, issuanceCount int64
 		if err := tx.Model(&UserSession{}).Where("user_id = ? AND status = ? AND expires_at > ?", session.UserID, UserSessionStatusActive, now).Count(&activeCount).Error; err != nil {
 			return err
 		}
-		if activeCount >= int64(common.UserSessionActiveLimit) {
+		if activeCount >= int64(limits.SessionActive) {
 			return ErrUserSessionLimit
 		}
-		if err := tx.Model(&UserSession{}).Where("user_id = ? AND created_at > ?", session.UserID, now-common.UserSessionIssuanceWindowSeconds).Count(&issuanceCount).Error; err != nil {
+		if err := tx.Model(&UserSession{}).Where("user_id = ? AND created_at > ?", session.UserID, now-limits.SessionIssuanceWindow).Count(&issuanceCount).Error; err != nil {
 			return err
 		}
-		if issuanceCount >= int64(common.UserSessionIssuanceLimit) {
+		if issuanceCount >= int64(limits.SessionIssuance) {
 			return ErrUserSessionIssuanceLimit
 		}
 		return createUserSessionWithTx(tx, session)

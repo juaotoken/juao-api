@@ -68,6 +68,11 @@ var auditContentTemplates = map[string]string{
 	"redemption.create":       "Created ${count} redemption codes named ${name} (${quota} each)",
 	"redemption.delete_batch": "Batch deleted ${count} redemption codes",
 
+	"security_limits.update":          "Changed access limit ${group}",
+	"security_limits.reset":           "Restored default access limit ${group}",
+	"security_limits.unblock":         "Cleared access limit counters for ${ip}${username}",
+	"security_limits.revoke_sessions": "Revoked ${revoked} sessions of user ${username}",
+
 	"subscription.plan_reset":      "Reset active subscriptions for plan ${plan_id}",
 	"subscription.user_plan_reset": "Reset active plan ${plan_id} subscriptions for user ${target_user_id}",
 }

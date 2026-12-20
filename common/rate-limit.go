@@ -2,6 +2,7 @@ package common
 
 import (
 	"container/list"
+	"strings"
 	"sync"
 	"time"
 )
@@ -208,4 +209,68 @@ func (r *RateLimitReservation) Complete(success bool) {
 			l.touchEntry(r.key, now).requests.append(now.Unix())
 		}
 	})
+}
+
+// RateLimitKeyState describes one key's accepted requests in the current window.
+type RateLimitKeyState struct {
+	Key    string
+	Count  int
+	Oldest int64 // unix seconds of the oldest request still in the window
+}
+
+// Peek reports a key's usage within duration seconds without counting a request.
+func (l *InMemoryRateLimiter) Peek(key string, duration int64) (RateLimitKeyState, bool) {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+
+	entry, ok := l.store[key]
+	if !ok {
+		return RateLimitKeyState{}, false
+	}
+	entry.requests.removeExpired(time.Now().Unix(), duration)
+	if entry.requests.length == 0 {
+		return RateLimitKeyState{}, false
+	}
+	return RateLimitKeyState{Key: key, Count: entry.requests.length, Oldest: entry.requests.head.timestamp}, true
+}
+
+// Snapshot lists the non-empty keys starting with prefix, evaluated against duration seconds.
+func (l *InMemoryRateLimiter) Snapshot(prefix string, duration int64) []RateLimitKeyState {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+
+	now := time.Now().Unix()
+	var states []RateLimitKeyState
+	for key, entry := range l.store {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		entry.requests.removeExpired(now, duration)
+		if entry.requests.length == 0 {
+			continue
+		}
+		states = append(states, RateLimitKeyState{Key: key, Count: entry.requests.length, Oldest: entry.requests.head.timestamp})
+	}
+	return states
+}
+
+// Clear forgets a key's window so the next request starts from zero.
+func (l *InMemoryRateLimiter) Clear(key string) bool {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+
+	if l.store == nil {
+		return false
+	}
+	entry, ok := l.store[key]
+	if !ok {
+		return false
+	}
+	delete(l.store, key)
+	if entry.element != nil {
+		l.lru.Remove(entry.element)
+		entry.element = nil
+	}
+	entry.requests.clear()
+	return true
 }

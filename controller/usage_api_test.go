@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/security_limits"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,8 +51,10 @@ func setupUsageAPIFixture(t *testing.T, kind, dsn string) *usageAPIFixture {
 	require.NoError(t, db.AutoMigrate(&model.Log{}, &model.Token{}, &model.ExportTask{}, &model.SystemTask{}))
 	previousQuota, previousExport, previousQuery := common.QuotaPerUnit, common.ExportRateLimitNum, common.UsageQueryRateLimitNum
 	common.QuotaPerUnit, common.ExportRateLimitNum, common.UsageQueryRateLimitNum = 500000, 1000, 1000
+	security_limits.Apply(nil) // rebuild the runtime limits from the values above
 	t.Cleanup(func() {
 		common.QuotaPerUnit, common.ExportRateLimitNum, common.UsageQueryRateLimitNum = previousQuota, previousExport, previousQuery
+		security_limits.Apply(nil)
 	})
 
 	fixture := &usageAPIFixture{key: "usagekeyalice0000000000000000000000000000000000a"}
@@ -332,9 +335,8 @@ func TestUsageAPIRejectsBadRequests(t *testing.T) {
 	})
 
 	t.Run("query and export rate limits say which limit was hit", func(t *testing.T) {
-		previousQuery, previousExport := common.UsageQueryRateLimitNum, common.ExportRateLimitNum
-		common.UsageQueryRateLimitNum, common.ExportRateLimitNum = 1, 1
-		t.Cleanup(func() { common.UsageQueryRateLimitNum, common.ExportRateLimitNum = previousQuery, previousExport })
+		security_limits.Apply(map[string]string{"security_limits.uq.count": "1", "security_limits.ex.count": "1"})
+		t.Cleanup(func() { security_limits.Apply(nil) })
 		limited := gin.New()
 		group := limited.Group("/v1/usage", middleware.UsageAPIAuth())
 		group.GET("/logs", middleware.UsageQueryRateLimit(), GetUsageLogs)

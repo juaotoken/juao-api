@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { createFileRoute, redirect } from '@tanstack/react-router'
 
 import { SecuritySettings } from '@/features/system-settings/security'
+import { AccessLimitsPage } from '@/features/system-settings/security-limits'
 import {
   SECURITY_DEFAULT_SECTION,
   SECURITY_SECTION_IDS,
@@ -43,5 +44,11 @@ export const Route = createFileRoute(
       })
     }
   },
-  component: SecuritySettings,
+  component: SecuritySectionPage,
 })
+
+function SecuritySectionPage() {
+  const params = Route.useParams()
+  if (params.section === 'access-limits') return <AccessLimitsPage />
+  return <SecuritySettings />
+}

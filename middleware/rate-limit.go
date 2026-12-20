@@ -9,6 +9,8 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/security_limits"
 	"github.com/gin-gonic/gin"
 )
 
@@ -125,7 +127,7 @@ func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark st
 }
 
 func memoryRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark string) {
-	key := mark + c.ClientIP()
+	key := memoryIPRateLimitKey(mark, c.ClientIP())
 	if !inMemoryRateLimiter.Request(key, maxRequestNum, duration) {
 		writeRateLimited(c, duration)
 		return
@@ -144,49 +146,89 @@ func writeRateLimited(c *gin.Context, retryAfterSeconds int64) {
 	c.Abort()
 }
 
-func rateLimitFactory(maxRequestNum int, duration int64, mark string) func(c *gin.Context) {
+// rateRule yields the limit to enforce for one request. Configurable limits
+// read the Security & Limits snapshot each time, so admin changes apply
+// without rebuilding the middleware chain.
+type rateRule func() security_limits.RateRule
+
+func configuredRule(mark string) rateRule {
+	return func() security_limits.RateRule {
+		return security_limits.Current().Rate(mark)
+	}
+}
+
+func fixedRule(maxRequestNum int, duration int64) rateRule {
+	return func() security_limits.RateRule {
+		return security_limits.RateRule{Enabled: true, Count: maxRequestNum, Duration: duration}
+	}
+}
+
+// ipRateLimit limits by client IP under mark.
+func ipRateLimit(mark string, rule rateRule) func(c *gin.Context) {
 	if common.RedisEnabled {
 		return func(c *gin.Context) {
-			redisRateLimiter(c, maxRequestNum, duration, mark)
+			r := rule()
+			if !r.Enabled {
+				return
+			}
+			redisRateLimiter(c, r.Count, r.Duration, mark)
 		}
 	}
 	// It's safe to call multi times.
 	inMemoryRateLimiter.Init(common.RateLimitKeyExpirationDuration)
 	return func(c *gin.Context) {
-		memoryRateLimiter(c, maxRequestNum, duration, mark)
+		r := rule()
+		if !r.Enabled {
+			return
+		}
+		memoryRateLimiter(c, r.Count, r.Duration, mark)
 	}
+}
+
+func rateLimitFactory(maxRequestNum int, duration int64, mark string) func(c *gin.Context) {
+	return ipRateLimit(mark, fixedRule(maxRequestNum, duration))
 }
 
 func GlobalWebRateLimit() func(c *gin.Context) {
-	if common.GlobalWebRateLimitEnable {
-		return rateLimitFactory(common.GlobalWebRateLimitNum, common.GlobalWebRateLimitDuration, "GW")
-	}
-	return defNext
+	return ipRateLimit(security_limits.GlobalWeb, configuredRule(security_limits.GlobalWeb))
 }
 
+// GlobalAPIRateLimit limits every /api request by IP. Load balancer health
+// probes of /api/status are exempt while the exemption is on, so they neither
+// get 429 nor consume the shared budget of the balancer's address.
 func GlobalAPIRateLimit() func(c *gin.Context) {
-	if common.GlobalApiRateLimitEnable {
-		return rateLimitFactory(common.GlobalApiRateLimitNum, common.GlobalApiRateLimitDuration, "GA")
+	limiter := ipRateLimit(security_limits.GlobalAPI, configuredRule(security_limits.GlobalAPI))
+	return func(c *gin.Context) {
+		if IsExemptHealthCheck(c.Request) {
+			return
+		}
+		limiter(c)
 	}
-	return defNext
 }
 
-func CriticalRateLimit() func(c *gin.Context) {
-	if common.CriticalRateLimitEnable {
-		return rateLimitFactory(common.CriticalRateLimitNum, common.CriticalRateLimitDuration, "CT")
+// IsExemptHealthCheck reports a GET/HEAD probe of the health check path while
+// the exemption is enabled.
+func IsExemptHealthCheck(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
 	}
-	return defNext
+	return r.URL.Path == security_limits.HealthCheckPath && security_limits.Current().HealthCheckExempt
+}
+
+// CriticalRateLimit guards login and other sensitive anonymous endpoints.
+// Rejected password-login attempts are written to the login failure log.
+func CriticalRateLimit() func(c *gin.Context) {
+	limiter := ipRateLimit(security_limits.Critical, configuredRule(security_limits.Critical))
+	return func(c *gin.Context) {
+		limiter(c)
+		if c.IsAborted() && c.Writer.Status() == http.StatusTooManyRequests && c.Request.URL.Path == loginPath {
+			recordRateLimitedLogin(c)
+		}
+	}
 }
 
 func UserCriticalRateLimit(scope string) func(c *gin.Context) {
-	if !common.CriticalRateLimitEnable {
-		return defNext
-	}
-	return userRateLimitFactory(
-		common.CriticalRateLimitNum,
-		common.CriticalRateLimitDuration,
-		"UC:"+scope,
-	)
+	return userRateLimit("UC:"+scope, configuredRule(security_limits.Critical))
 }
 
 func DownloadRateLimit() func(c *gin.Context) {
@@ -197,36 +239,37 @@ func UploadRateLimit() func(c *gin.Context) {
 	return rateLimitFactory(common.UploadRateLimitNum, common.UploadRateLimitDuration, "UP")
 }
 
-// userRateLimitFactory creates a rate limiter keyed by authenticated user ID
+// userRateLimit creates a rate limiter keyed by authenticated user ID
 // instead of client IP, making it resistant to proxy rotation attacks.
 // Must be used AFTER authentication middleware (UserAuth).
-func userRateLimitFactory(maxRequestNum int, duration int64, mark string) func(c *gin.Context) {
-	if common.RedisEnabled {
-		return func(c *gin.Context) {
-			userID := c.GetInt("id")
-			if userID == 0 {
-				c.Status(http.StatusUnauthorized)
-				c.Abort()
-				return
-			}
-			userRedisRateLimiter(c, maxRequestNum, duration, redisUserRateLimitKey(mark, userID))
-		}
+func userRateLimit(mark string, rule rateRule) func(c *gin.Context) {
+	if !common.RedisEnabled {
+		// It's safe to call multi times.
+		inMemoryRateLimiter.Init(common.RateLimitKeyExpirationDuration)
 	}
-	// It's safe to call multi times.
-	inMemoryRateLimiter.Init(common.RateLimitKeyExpirationDuration)
 	return func(c *gin.Context) {
+		r := rule()
+		if !r.Enabled {
+			return
+		}
 		userID := c.GetInt("id")
 		if userID == 0 {
 			c.Status(http.StatusUnauthorized)
 			c.Abort()
 			return
 		}
-		key := fmt.Sprintf("%s:user:%d", mark, userID)
-		if !inMemoryRateLimiter.Request(key, maxRequestNum, duration) {
-			writeRateLimited(c, duration)
+		if common.RedisEnabled {
+			userRedisRateLimiter(c, r.Count, r.Duration, redisUserRateLimitKey(mark, userID))
 			return
 		}
+		if !inMemoryRateLimiter.Request(memoryUserRateLimitKey(mark, userID), r.Count, r.Duration) {
+			writeRateLimited(c, r.Duration)
+		}
 	}
+}
+
+func userRateLimitFactory(maxRequestNum int, duration int64, mark string) func(c *gin.Context) {
+	return userRateLimit(mark, fixedRule(maxRequestNum, duration))
 }
 
 // userRedisRateLimiter is like redisRateLimiter but accepts a pre-built key
@@ -245,16 +288,22 @@ func userRedisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, key
 }
 
 // SearchRateLimit returns a per-user rate limiter for search endpoints.
-// Configurable via SEARCH_RATE_LIMIT_ENABLE / SEARCH_RATE_LIMIT / SEARCH_RATE_LIMIT_DURATION.
 func SearchRateLimit() func(c *gin.Context) {
-	if !common.SearchRateLimitEnable {
-		return defNext
-	}
-	return userRateLimitFactory(common.SearchRateLimitNum, common.SearchRateLimitDuration, "SR")
+	return userRateLimit(security_limits.Search, configuredRule(security_limits.Search))
 }
 
 // ExportRateLimit returns a per-user rate limiter for log export submission.
-// Configurable via EXPORT_RATE_LIMIT / EXPORT_RATE_LIMIT_DURATION.
 func ExportRateLimit() func(c *gin.Context) {
-	return userRateLimitFactory(common.ExportRateLimitNum, common.ExportRateLimitDuration, "EX")
+	return userRateLimit(security_limits.Export, configuredRule(security_limits.Export))
+}
+
+func memoryIPRateLimitKey(mark string, clientIP string) string { return mark + clientIP }
+
+func memoryUserRateLimitKey(mark string, userID int) string {
+	return fmt.Sprintf("%s:user:%d", mark, userID)
+}
+
+// The Security & Limits page inspects and clears the same in-memory buckets.
+func init() {
+	service.SetSecurityLimitsMemoryLimiter(&inMemoryRateLimiter)
 }

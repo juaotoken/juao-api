@@ -44,6 +44,7 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import type { SidebarData } from '@/components/layout/types'
+import { ACCESS_LIMITS_PATH } from '@/features/system-settings/security-limits/lib/limits'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -61,6 +62,7 @@ export function useSidebarData(): SidebarData {
     (s) => (s.auth.user?.wallet_member_count ?? 0) > 0
   )
   const creativeCenterUrl = useCreativeCenterUrl()
+  const isRoot = useAuthStore((s) => s.auth.user?.role === ROLE.SUPER_ADMIN)
 
   return {
     navGroups: [
@@ -211,7 +213,8 @@ export function useSidebarData(): SidebarData {
           },
           {
             title: t('System Settings'),
-            url: '/system-settings/site',
+            // Admins can open only the access limits page.
+            url: isRoot ? '/system-settings/site' : ACCESS_LIMITS_PATH,
             activeUrls: ['/system-settings'],
             icon: Settings,
           },

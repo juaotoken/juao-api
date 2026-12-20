@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/security_limits"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -72,18 +73,19 @@ func createLoginSession(userID int, expectedAuthVersion int64, loginMethod, ip, 
 		return nil, ErrLoginSessionRevoked
 	}
 	now := time.Now().Unix()
+	limits := security_limits.Current()
 	activeCount, err := model.CountActiveUserSessions(userID, now)
 	if err != nil {
 		return nil, err
 	}
-	if activeCount >= int64(common.UserSessionActiveLimit) {
+	if activeCount >= int64(limits.SessionActive) {
 		return nil, model.ErrUserSessionLimit
 	}
-	issuanceCount, err := model.CountUserSessionsCreatedSince(userID, now-common.UserSessionIssuanceWindowSeconds)
+	issuanceCount, err := model.CountUserSessionsCreatedSince(userID, now-limits.SessionIssuanceWindow)
 	if err != nil {
 		return nil, err
 	}
-	if issuanceCount >= int64(common.UserSessionIssuanceLimit) {
+	if issuanceCount >= int64(limits.SessionIssuance) {
 		return nil, model.ErrUserSessionIssuanceLimit
 	}
 	session, refreshSecret, err := newLoginSession(userID, user.AuthVersion, loginMethod, ip, userAgent)

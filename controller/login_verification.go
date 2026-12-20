@@ -2,6 +2,7 @@ package controller
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -32,6 +33,11 @@ func VerifyLogin(c *gin.Context) {
 	}
 	bundle, migration, err := service.VerifyLoginCode(request.FlowToken, request.Code, c.ClientIP(), c.Request.UserAgent())
 	if err != nil {
+		var codeErr *service.LoginCodeError
+		if errors.As(err, &codeErr) {
+			username, _ := model.GetUsernameById(codeErr.UserID, false)
+			service.RecordLoginFailure(c.Request.Context(), c.ClientIP(), username, model.LoginFailureTwoFA, c.Request.UserAgent())
+		}
 		writeSecurityOperationError(c, err)
 		return
 	}

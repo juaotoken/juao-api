@@ -34,8 +34,10 @@ import { getContentSectionNavItems } from '@/features/system-settings/content/se
 import { getModelsSectionNavItems } from '@/features/system-settings/models/section-registry.tsx'
 import { getOperationsSectionNavItems } from '@/features/system-settings/operations/section-registry.tsx'
 import { getPolicySectionNavItems } from '@/features/system-settings/request-policies/section-registry'
+import { ACCESS_LIMITS_PATH } from '@/features/system-settings/security-limits/lib/limits'
 import { getSecuritySectionNavItems } from '@/features/system-settings/security/section-registry.tsx'
 import { getSiteSectionNavItems } from '@/features/system-settings/site/section-registry.tsx'
+import { ROLE } from '@/lib/roles'
 
 import type { NavGroup, SidebarView } from '../types'
 
@@ -112,4 +114,9 @@ export const SYSTEM_SETTINGS_VIEW: SidebarView = {
     label: 'Back to Dashboard',
   },
   getNavGroups: getSystemSettingsNavGroups,
+  // Admins can open only the access limits page.
+  restriction: {
+    belowRole: ROLE.SUPER_ADMIN,
+    allowedUrls: [ACCESS_LIMITS_PATH],
+  },
 }

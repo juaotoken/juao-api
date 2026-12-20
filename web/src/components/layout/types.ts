@@ -128,6 +128,11 @@ export type SidebarView = {
   parent: SidebarViewParent
   /** Nav group builder, called per render with the active translator */
   getNavGroups: (t: TFunction) => NavGroup[]
+  /**
+   * Links below this role are hidden except those listed in
+   * `allowedUrls`. Route guards still enforce access.
+   */
+  restriction?: { belowRole: number; allowedUrls: string[] }
 }
 
 /**

@@ -24,6 +24,13 @@ import { createSectionRegistry } from '../utils/section-registry'
 
 const SECURITY_SECTIONS = [
   {
+    // Rendered by AccessLimitsPage with its own API (admins may open it);
+    // the $section route never passes it to the option-based SettingsPage.
+    id: 'access-limits',
+    titleKey: 'Access limits',
+    build: () => null,
+  },
+  {
     id: 'rate-limit',
     titleKey: 'Rate Limiting',
     build: (settings: SecuritySettings) => (
