@@ -24,12 +24,14 @@ import { useStatus } from '@/hooks/use-status'
 import { AuthLayout } from '../auth-layout'
 import { RegisterContactNotice } from '../components/register-contact-notice'
 import { TermsFooter } from '../components/terms-footer'
+import { registerContactEmailFromStatus } from '../lib/register-contact'
 import { UserAuthForm } from './components/user-auth-form'
 
 export function SignIn() {
   const { t } = useTranslation()
   const { redirect } = useSearch({ from: '/(auth)/sign-in' })
   const { status } = useStatus()
+  const registerContactEmail = registerContactEmailFromStatus(status)
 
   return (
     <AuthLayout>
@@ -56,7 +58,9 @@ export function SignIn() {
         <UserAuthForm redirectTo={redirect} />
 
         <div className='space-y-3'>
-          <RegisterContactNotice />
+          {registerContactEmail && (
+            <RegisterContactNotice email={registerContactEmail} />
+          )}
 
           <TermsFooter
             variant='sign-in'

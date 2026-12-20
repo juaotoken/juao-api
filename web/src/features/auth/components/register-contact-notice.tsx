@@ -18,23 +18,21 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { cn } from '@/lib/utils'
 
-export const REGISTER_CONTACT_EMAIL = 'juao@juaosc.cn'
-
 interface RegisterContactNoticeProps {
+  email: string
   className?: string
 }
 
-// Self-service registration is closed on the production site, so the sign-in
-// page tells visitors how to request an account. The notice is intentionally
-// bilingual (Chinese and English shown together, independent of the UI
-// language), so the copy is not routed through i18n.
+// Tells visitors how to request an account while registration is closed. The
+// notice is intentionally bilingual (Chinese and English shown together,
+// independent of the UI language), so the copy is not routed through i18n.
 export function RegisterContactNotice(props: RegisterContactNoticeProps) {
   const emailLink = (
     <a
-      href={`mailto:${REGISTER_CONTACT_EMAIL}`}
+      href={`mailto:${props.email}`}
       className='hover:text-primary underline underline-offset-4'
     >
-      {REGISTER_CONTACT_EMAIL}
+      {props.email}
     </a>
   )
 

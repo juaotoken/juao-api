@@ -7076,6 +7076,9 @@
     "In effect": "In effect",
     "Not in effect — missing: {{fields}}": "Not in effect — missing: {{fields}}",
     "Not in effect — {{reason}}": "Not in effect — {{reason}}",
-    "payment compliance not confirmed": "payment compliance not confirmed"
+    "payment compliance not confirmed": "payment compliance not confirmed",
+    "Registration application email": "Registration application email",
+    "Shown on the sign-in page while registration is disabled. Turn off Registration Enabled to change it.": "Shown on the sign-in page while registration is disabled. Turn off Registration Enabled to change it.",
+    "Shown on the sign-in page while registration is disabled, so visitors know where to apply for an account.": "Shown on the sign-in page while registration is disabled, so visitors know where to apply for an account."
   }
 }

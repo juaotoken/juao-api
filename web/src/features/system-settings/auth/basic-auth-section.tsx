@@ -31,6 +31,7 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
+import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
@@ -44,17 +45,40 @@ import { SettingsSection } from '../components/settings-section'
 import { useResetForm } from '../hooks/use-reset-form'
 import { useUpdateOption } from '../hooks/use-update-option'
 
-const basicAuthSchema = z.object({
-  PasswordLoginEnabled: z.boolean(),
-  PasswordRegisterEnabled: z.boolean(),
-  EmailVerificationEnabled: z.boolean(),
-  RegisterEnabled: z.boolean(),
-  EmailDomainRestrictionEnabled: z.boolean(),
-  EmailAliasRestrictionEnabled: z.boolean(),
-  EmailDomainWhitelist: z.string(),
-})
+// One plain address with a dotted domain; the server applies the same rule.
+const REGISTER_CONTACT_EMAIL_PATTERN =
+  /^[^\s@,;<>"]+@[^\s@,;<>".]+(\.[^\s@,;<>".]+)+$/
 
-type BasicAuthFormValues = z.infer<typeof basicAuthSchema>
+// RegisterContactEmail stays last: updates are saved in key order, so turning
+// registration off is saved before the address that requires it to be off.
+function createBasicAuthSchema(invalidEmailMessage: string) {
+  return z
+    .object({
+      PasswordLoginEnabled: z.boolean(),
+      PasswordRegisterEnabled: z.boolean(),
+      EmailVerificationEnabled: z.boolean(),
+      RegisterEnabled: z.boolean(),
+      EmailDomainRestrictionEnabled: z.boolean(),
+      EmailAliasRestrictionEnabled: z.boolean(),
+      EmailDomainWhitelist: z.string(),
+      RegisterContactEmail: z.string(),
+    })
+    .superRefine((values, ctx) => {
+      // Locked (and therefore not saved) while registration is enabled.
+      if (values.RegisterEnabled) return
+      if (
+        !REGISTER_CONTACT_EMAIL_PATTERN.test(values.RegisterContactEmail.trim())
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['RegisterContactEmail'],
+          message: invalidEmailMessage,
+        })
+      }
+    })
+}
+
+type BasicAuthFormValues = z.infer<ReturnType<typeof createBasicAuthSchema>>
 
 type BasicAuthSectionProps = {
   defaultValues: BasicAuthFormValues
@@ -75,6 +99,11 @@ export function BasicAuthSection({ defaultValues }: BasicAuthSectionProps) {
     [defaultValues]
   )
 
+  const basicAuthSchema = useMemo(
+    () => createBasicAuthSchema(t('Please enter a valid email address')),
+    [t]
+  )
+
   const form = useForm<BasicAuthFormValues>({
     resolver: zodResolver(basicAuthSchema),
     defaultValues: formDefaults,
@@ -82,11 +111,19 @@ export function BasicAuthSection({ defaultValues }: BasicAuthSectionProps) {
 
   useResetForm(form, formDefaults)
 
+  const registerEnabled = form.watch('RegisterEnabled')
+
   const onSubmit = async (data: BasicAuthFormValues) => {
     const updates: Array<{ key: string; value: string | boolean }> = []
 
     Object.entries(data).forEach(([key, value]) => {
-      if (key === 'EmailDomainWhitelist') {
+      if (key === 'RegisterContactEmail') {
+        if (typeof value !== 'string' || data.RegisterEnabled) return
+        const email = value.trim()
+        if (email !== defaultValues.RegisterContactEmail) {
+          updates.push({ key, value: email })
+        }
+      } else if (key === 'EmailDomainWhitelist') {
         if (typeof value !== 'string') return
         const domains = value
           .split('\n')
@@ -153,6 +190,36 @@ export function BasicAuthSection({ defaultValues }: BasicAuthSectionProps) {
                   />
                 </FormControl>
               </SettingsSwitchItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name='RegisterContactEmail'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Registration application email')}</FormLabel>
+                <FormControl>
+                  <Input
+                    type='text'
+                    inputMode='email'
+                    autoComplete='off'
+                    placeholder='juao@juaosc.cn'
+                    {...field}
+                    disabled={registerEnabled}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {registerEnabled
+                    ? t(
+                        'Shown on the sign-in page while registration is disabled. Turn off Registration Enabled to change it.'
+                      )
+                    : t(
+                        'Shown on the sign-in page while registration is disabled, so visitors know where to apply for an account.'
+                      )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
             )}
           />
 

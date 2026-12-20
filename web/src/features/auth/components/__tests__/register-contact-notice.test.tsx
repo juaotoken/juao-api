@@ -17,34 +17,37 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { render, screen } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { RegisterContactNotice } from '../register-contact-notice'
 
-it('shows the Chinese and English registration contact lines together', () => {
-  render(<RegisterContactNotice />)
+function paragraphWithText(text: string) {
+  return screen.getByText((_, element) =>
+    element?.tagName === 'P' ? element.textContent === text : false
+  )
+}
 
-  expect(
-    screen.getByText((_, element) =>
-      element?.tagName === 'P'
-        ? element.textContent === '如需注册使用，请联系juao@juaosc.cn'
-        : false
-    )
-  ).toBeInTheDocument()
-  expect(
-    screen.getByText((_, element) =>
-      element?.tagName === 'P'
-        ? element.textContent ===
-          'To register and use the service, please contact juao@juaosc.cn'
-        : false
-    )
-  ).toBeInTheDocument()
-})
+describe('RegisterContactNotice', () => {
+  it('shows the Chinese and English lines with the configured address', () => {
+    render(<RegisterContactNotice email='sales@juaosc.cn' />)
 
-it('links the contact address to a mailto URL', () => {
-  render(<RegisterContactNotice />)
+    expect(
+      paragraphWithText('如需注册使用，请联系sales@juaosc.cn')
+    ).toBeInTheDocument()
+    expect(
+      paragraphWithText(
+        'To register and use the service, please contact sales@juaosc.cn'
+      )
+    ).toBeInTheDocument()
+  })
 
-  for (const link of screen.getAllByRole('link', { name: 'juao@juaosc.cn' })) {
-    expect(link).toHaveAttribute('href', 'mailto:juao@juaosc.cn')
-  }
+  it('links the address to a mailto URL', () => {
+    render(<RegisterContactNotice email='sales@juaosc.cn' />)
+
+    const links = screen.getAllByRole('link', { name: 'sales@juaosc.cn' })
+    expect(links).toHaveLength(2)
+    for (const link of links) {
+      expect(link).toHaveAttribute('href', 'mailto:sales@juaosc.cn')
+    }
+  })
 })

@@ -32,6 +32,7 @@ const defaultAuthSettings: AuthSettings = {
   EmailDomainRestrictionEnabled: false,
   EmailAliasRestrictionEnabled: false,
   EmailDomainWhitelist: '',
+  RegisterContactEmail: '',
   ServerAddress: '',
   GitHubOAuthEnabled: false,
   GitHubClientId: '',

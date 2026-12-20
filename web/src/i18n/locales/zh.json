@@ -7076,6 +7076,9 @@
     "In effect": "已生效",
     "Not in effect — missing: {{fields}}": "未生效 — 缺少：{{fields}}",
     "Not in effect — {{reason}}": "未生效 — {{reason}}",
-    "payment compliance not confirmed": "未勾选支付合规确认"
+    "payment compliance not confirmed": "未勾选支付合规确认",
+    "Registration application email": "申请注册的邮箱地址",
+    "Shown on the sign-in page while registration is disabled. Turn off Registration Enabled to change it.": "关闭注册时显示在登录页上。注册已启用时不能修改，如需修改请先关闭「注册已启用」并保存。",
+    "Shown on the sign-in page while registration is disabled, so visitors know where to apply for an account.": "关闭注册时显示在登录页上，告诉访客通过此邮箱申请注册。"
   }
 }
