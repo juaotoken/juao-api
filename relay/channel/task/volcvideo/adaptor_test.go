@@ -1115,9 +1115,16 @@ func TestUsageSchemaMirrorsDoubaoPlugin(t *testing.T) {
 	// client-facing name as a prefix of the quoted capability key. The
 	// dreamina-seedance-* family is the overseas resale gateway's own naming
 	// and has no doubao counterpart, so only the doubao profiles mirror.
+	// Seedance 2.6 is served only through this adaptor (Ark protocol), and
+	// the doubao plugin does not declare it.
+	servedOnlyHere := map[string]bool{
+		"doubao-seedance-2-6": true, "doubao-seedance-2-6-261215": true,
+		"doubao-seedance-2-6-flash": true, "doubao-seedance-2-6-flash-261215": true,
+		"doubao-seedance-2-5-flash": true, "doubao-seedance-2-5-flash-261115": true,
+	}
 	lines := strings.Split(source, "\n")
 	for name, resolutions := range seedanceResolutions {
-		if !strings.HasPrefix(name, "doubao-seedance-") {
+		if !strings.HasPrefix(name, "doubao-seedance-") || servedOnlyHere[name] {
 			continue
 		}
 		line := ""

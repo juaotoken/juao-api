@@ -128,6 +128,9 @@ type TaskPrivateData struct {
 	// disconnect regardless; this only echoes the protocol-level request
 	// attribute back on retrieval snapshots.
 	ResponsesBackground bool `json:"responses_background,omitempty"`
+	// Callback is the client's callback target (Volcengine Video tasks). The
+	// gateway notifies it of status changes itself; the URL never goes upstream.
+	Callback *TaskCallbackTarget `json:"callback,omitempty"`
 	// PluginState is plugin-owned cross-round data. Unlike Task.Data it is
 	// only replaced when a hook explicitly returns state.
 	PluginState json.RawMessage `json:"plugin_state,omitempty"`

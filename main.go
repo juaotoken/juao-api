@@ -170,6 +170,9 @@ func main() {
 	// switch are enforced inside the runner and each handler's Enabled().
 	controller.RegisterScheduledSystemTasks()
 	service.StartSystemTaskRunner()
+	// Delivers task status callbacks (task_callbacks outbox); safe on every
+	// node, since each notification is claimed with a lease.
+	service.StartTaskCallbackWorker()
 
 	if os.Getenv("BATCH_UPDATE_ENABLED") == "true" {
 		common.BatchUpdateEnabled = true

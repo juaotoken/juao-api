@@ -200,6 +200,7 @@ import {
 } from '../../lib/channel-plugin-extensions'
 import {
   dashScopeVideoFormat,
+  volcVideoFormat,
   getChannelTypeConfig,
 } from '../../lib/channel-type-config'
 import {
@@ -4144,11 +4145,7 @@ export function ChannelMutateDrawer({
                   <FormItem>
                     <FormLabel>{t('Upstream protocol')}</FormLabel>
                     <Select
-                      value={
-                        field.value === 'tokease-openai-video'
-                          ? 'tokease-openai-video'
-                          : 'sls'
-                      }
+                      value={volcVideoFormat(field.value)}
                       onValueChange={(value) => field.onChange(value)}
                     >
                       <FormControl>
@@ -4163,6 +4160,11 @@ export function ChannelMutateDrawer({
                           </SelectItem>
                           <SelectItem value='tokease-openai-video'>
                             {t('OpenAI video generation (tokease)')}
+                          </SelectItem>
+                          <SelectItem value='ark'>
+                            {t(
+                              'Volcengine Ark task API (official, chinadatapay)'
+                            )}
                           </SelectItem>
                         </SelectGroup>
                       </SelectContent>

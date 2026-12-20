@@ -137,6 +137,7 @@ func sweepTimedOutTasks(ctx context.Context) {
 		if !isLegacy && task.Quota != 0 {
 			RefundTaskQuota(ctx, task, reason)
 		}
+		EnqueueTaskCallback(ctx, task, oldStatus)
 	}
 
 	if timedOutCount > 0 {
@@ -402,6 +403,8 @@ func updateBatchTasks(ctx context.Context, adaptor BatchTaskPollingAdaptor, chan
 		if terminalTransition {
 			finalizeTerminalTask(ctx, adaptor, task, &responseItem.TaskInfo)
 		}
+		// Notified after settlement, so the body reports the final charge.
+		EnqueueTaskCallback(ctx, task, snap.Status)
 	}
 	return nil
 }
@@ -672,8 +675,10 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 			discardTaskVideoArchive(ctx, archived)
 		}
 	} else if !snap.Equal(task.Snapshot()) {
-		if _, err := task.UpdateWithStatus(snap.Status); err != nil {
+		if won, err := task.UpdateWithStatus(snap.Status); err != nil {
 			logger.LogError(ctx, fmt.Sprintf("Failed to update task %s: %s", task.TaskID, err.Error()))
+		} else if won {
+			EnqueueTaskCallback(ctx, task, snap.Status)
 		}
 	} else {
 		// No changes, skip update
@@ -682,6 +687,10 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 
 	if shouldFinalizeBilling {
 		finalizeTerminalTask(ctx, adaptor, task, taskResult)
+		// shouldFinalizeBilling holds only for the winner of a terminal
+		// transition; notified after settlement, so the body reports the
+		// final charge.
+		EnqueueTaskCallback(ctx, task, snap.Status)
 	}
 
 	return nil
@@ -896,6 +905,7 @@ func failTaskFromPoll(ctx context.Context, adaptor TaskPollingAdaptor, task *mod
 		return nil
 	}
 	finalizeTerminalTask(ctx, adaptor, task, relaycommon.FailTaskInfo(reason))
+	EnqueueTaskCallback(ctx, task, fromStatus)
 	return nil
 }
 

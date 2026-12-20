@@ -7079,6 +7079,7 @@
     "payment compliance not confirmed": "未勾選支付合規確認",
     "Registration application email": "申請註冊的郵箱地址",
     "Shown on the sign-in page while registration is disabled. Turn off Registration Enabled to change it.": "關閉註冊時顯示在登入頁上。註冊已啟用時不能修改，如需修改請先關閉「註冊已啟用」並保存。",
-    "Shown on the sign-in page while registration is disabled, so visitors know where to apply for an account.": "關閉註冊時顯示在登入頁上，告訴訪客透過此郵箱申請註冊。"
+    "Shown on the sign-in page while registration is disabled, so visitors know where to apply for an account.": "關閉註冊時顯示在登入頁上，告訴訪客透過此郵箱申請註冊。",
+    "Volcengine Ark task API (official, chinadatapay)": "火山方舟官方任務介面（方舟官方、數據寶）"
   }
 }

@@ -7031,6 +7031,7 @@
     "The date range cannot exceed 366 days": "The date range cannot exceed 366 days",
     "This page lists the members who spend from your wallet. Members are added by the administrator; contact them if you need one.": "This page lists the members who spend from your wallet. Members are added by the administrator; contact them if you need one.",
     "Totals per account (you and your members), model and date in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.": "Totals per account (you and your members), model and date in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.",
-    "You are not a paid primary account": "You are not a paid primary account"
+    "You are not a paid primary account": "You are not a paid primary account",
+    "Volcengine Ark task API (official, chinadatapay)": "Volcengine Ark task API (official, chinadatapay)"
   }
 }

@@ -53,6 +53,31 @@ func SetVolcAssetRouter(router *gin.Engine) {
 	}
 }
 
+// SetArkVideoRouter serves the Volcengine Ark video task API for Volcengine
+// Video channels (500), with Ark's request, response and error shapes: POST to
+// submit, GET /:task_id, GET to list. DELETE is answered with Ark's
+// "not supported yet" error. Like the DashScope routes they live on the
+// engine, outside the /api management group, with relay middleware only.
+func SetArkVideoRouter(router *gin.Engine) {
+	arkRouter := router.Group("/api/v3/contents/generations/tasks")
+	arkRouter.Use(middleware.RouteTag("relay"), controller.ArkErrorFormat(), middleware.TokenAuth())
+	arkRouter.POST(
+		"",
+		middleware.SystemPerformanceCheck(),
+		middleware.VolcAssetChannelPin(),
+		middleware.ModelRequestRateLimit(),
+		func(c *gin.Context) {
+			c.Set("relay_mode", relayconstant.RelayModeVideoSubmit)
+			c.Next()
+		},
+		middleware.Distribute(),
+		controller.RelayArkVideoSubmit,
+	)
+	arkRouter.GET("", controller.RelayArkVideoList)
+	arkRouter.GET("/:task_id", controller.RelayArkVideoTask)
+	arkRouter.DELETE("/:task_id", controller.RelayArkVideoDelete)
+}
+
 // SetDashScopeVideoRouter serves the Alibaba Cloud Bailian (DashScope) native
 // video-synthesis API for DashScope Video channels (501). The routes live on
 // the engine, outside the /api management group, so they carry relay

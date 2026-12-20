@@ -42,6 +42,25 @@ export function dashScopeVideoFormat(value: unknown): DashScopeVideoFormat {
 }
 
 // ============================================================================
+// Volcengine Video (type 500) upstream protocol
+// ============================================================================
+
+const VOLC_VIDEO_FORMATS = ['sls', 'tokease-openai-video', 'ark'] as const
+
+export type VolcVideoFormat = (typeof VOLC_VIDEO_FORMATS)[number]
+
+/**
+ * Normalizes a Volcengine Video channel's `other` field to a supported upstream
+ * protocol, matching the backend: the legacy `openai-video` value is the
+ * tokease protocol and any other value is `sls`.
+ */
+export function volcVideoFormat(value: unknown): VolcVideoFormat {
+  if (value === 'openai-video') return 'tokease-openai-video'
+  const format = VOLC_VIDEO_FORMATS.find((item) => item === value)
+  return format ?? 'sls'
+}
+
+// ============================================================================
 // Channel Type Configuration
 // ============================================================================
 

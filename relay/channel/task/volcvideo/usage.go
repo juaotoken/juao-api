@@ -39,6 +39,27 @@ var seedanceResolutions = map[string][]string{
 	"doubao-seedance-2-0-mini": {"480p", "720p"},
 	"doubao-seedance-2-5":      {"480p", "720p", "1080p"},
 
+	// The full Ark ids of the same models. Ark resellers (数据宝, FormatArk)
+	// serve them unmapped, so the tier check must know them as well.
+	"doubao-seedance-2-0-260128":      {"480p", "720p", "1080p", "4k"},
+	"doubao-seedance-2-0-fast-260128": {"480p", "720p"},
+	"doubao-seedance-2-0-mini-260615": {"480p", "720p"},
+	"doubao-seedance-2-5-260628":      {"480p", "720p", "1080p"},
+
+	// Seedance 2.5 flash: confirmed against Ark on 2026-12-20 (480p and 720p
+	// generate, 1080p and 4k are rejected), matching the overseas
+	// dreamina-seedance-2-5-flash tiers below.
+	"doubao-seedance-2-5-flash":        {"480p", "720p"},
+	"doubao-seedance-2-5-flash-261115": {"480p", "720p"},
+
+	// Seedance 2.6 has no 480p tier; the flash model stops at 1080p. Ark
+	// resellers (FormatArk) serve the dated names, SLS-style gateways the
+	// suffix-free ones, so both spellings are declared.
+	"doubao-seedance-2-6":              {"720p", "1080p", "4k"},
+	"doubao-seedance-2-6-261215":       {"720p", "1080p", "4k"},
+	"doubao-seedance-2-6-flash":        {"720p", "1080p"},
+	"doubao-seedance-2-6-flash-261215": {"720p", "1080p"},
+
 	"dreamina-seedance-2-0-260128-max":       {"480p", "720p", "1080p", "4k"},
 	"dreamina-seedance-2-0-fast-260128-max":  {"480p", "720p"},
 	"dreamina-seedance-2-0-mini-260615-max":  {"480p", "720p"},
@@ -118,6 +139,19 @@ func seedanceUsageExamples(resolutions []string) []jsplugin.UsageExample {
 	return examples
 }
 
+// requestModels lists the request's model names in profile lookup order: the
+// upstream (mapped) name, then the client-facing name.
+func requestModels(info *relaycommon.RelayInfo) []string {
+	if info == nil {
+		return nil
+	}
+	upstreamModel := ""
+	if info.ChannelMeta != nil {
+		upstreamModel = info.UpstreamModelName
+	}
+	return []string{upstreamModel, info.OriginModelName}
+}
+
 // modelResolutions returns the resolution profile of the first declared
 // candidate model name: the upstream name, then the client-facing name.
 func modelResolutions(models ...string) []string {
@@ -172,7 +206,7 @@ func (a *Adaptor) ExtractUsageFactsValidated(c *gin.Context, info *relaycommon.R
 	if hasVideoInput(a.requestBody) {
 		videoInput = "video"
 	}
-	seconds := requestSeconds(a.requestBody)
+	seconds := requestSeconds(a.requestBody, requestModels(info)...)
 	tokens := min(estimateTokens(seconds, resolution), float64(common.MaxQuota))
 	a.recordSubmitLogUsage(info, tokens)
 	return map[string]any{
@@ -238,7 +272,7 @@ func (a *Adaptor) recordSubmitLogUsage(info *relaycommon.RelayInfo, tokens float
 	if info == nil || info.TaskRelayInfo == nil {
 		return
 	}
-	other := map[string]any{"video_requested_seconds": requestSeconds(a.requestBody)}
+	other := map[string]any{"video_requested_seconds": requestSeconds(a.requestBody, requestModels(info)...)}
 	if resolution, _ := a.requestBody["resolution"].(string); strings.TrimSpace(resolution) != "" {
 		other["video_resolution"] = strings.ToLower(strings.TrimSpace(resolution))
 	}

@@ -20,6 +20,7 @@ func SetRouter(router *gin.Engine, assets WebAssets) {
 	SetTaskPluginProtocolRouter(router)
 	SetVideoRouter(router)
 	SetDashScopeVideoRouter(router)
+	SetArkVideoRouter(router)
 	SetVolcAssetRouter(router)
 	SetTaskRouter(router)
 	pluginDispatcher := SetPluginRouter(router)

@@ -673,6 +673,9 @@ func executeTaskSubmissionWith(
 	if len(result.PluginState) > 0 {
 		task.PrivateData.PluginState = result.PluginState
 	}
+	if relayInfo.TaskRelayInfo != nil && relayInfo.CallbackURL != "" {
+		task.PrivateData.Callback = &model.TaskCallbackTarget{URL: relayInfo.CallbackURL, Format: relayInfo.CallbackFormat}
+	}
 	task.Action = relayInfo.Action
 	if immediate := result.Immediate; immediate != nil {
 		task.Status = model.TaskStatus(immediate.Status)
@@ -791,6 +794,12 @@ func presentTaskSubmission(c *gin.Context, outcome *taskSubmissionOutcome) {
 		c.JSON(http.StatusOK, outcome.Task.ToOpenAIVideo())
 		return
 	}
+	if isArkVideoRequest(c) {
+		// Ark answers a created task with its id only.
+		diagnostics.present(outcome.Task, "ark_video_submit")
+		c.JSON(http.StatusOK, map[string]any{"id": outcome.Task.TaskID})
+		return
+	}
 	if isDashScopeVideoRequest(c) {
 		diagnostics.present(outcome.Task, "dashscope_video_submit")
 		c.JSON(http.StatusOK, dashscopevideo.SubmitResponse(c.GetString(common.RequestIdKey), outcome.Task.TaskID))
@@ -818,6 +827,10 @@ func respondTaskSubmissionError(c *gin.Context, taskErr *taskdto.TaskError) {
 	}
 	if isDashScopeVideoRequest(c) {
 		respondDashScopeVideoError(c, taskErr)
+		return
+	}
+	if isArkVideoRequest(c) {
+		respondArkVideoError(c, taskErr)
 		return
 	}
 	respondTaskError(c, taskErr)

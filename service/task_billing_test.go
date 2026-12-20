@@ -63,6 +63,7 @@ func TestMain(m *testing.M) {
 		&model.UserAssetSetting{},
 		&model.WalletMember{},
 		&model.WalletCredit{},
+		&model.TaskCallback{},
 	); err != nil {
 		panic("failed to migrate: " + err.Error())
 	}
@@ -92,6 +93,7 @@ func truncate(t *testing.T) {
 		model.DB.Exec("DELETE FROM user_asset_quota")
 		model.DB.Exec("DELETE FROM wallet_members")
 		model.DB.Exec("DELETE FROM wallet_credits")
+		model.DB.Exec("DELETE FROM task_callbacks")
 	})
 }
 

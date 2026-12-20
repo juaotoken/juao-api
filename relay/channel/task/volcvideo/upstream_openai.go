@@ -9,9 +9,10 @@ import (
 	"github.com/QuantumNous/new-api/model"
 )
 
-// Upstream wire formats, selected by the channel's Other field. Both formats
-// submit the same Volcengine-native body to {base}/v1/video/generations and
-// poll GET {base}/v1/video/generations/{id}; they differ in the poll body.
+// Upstream wire formats, selected by the channel's Other field. Every format
+// receives the same Volcengine-native body. SLS and tokease submit to
+// {base}/v1/video/generations and poll {base}/v1/video/generations/{id}, and
+// differ in the poll body; Ark uses its own task path (see upstream_ark.go).
 const (
 	// FormatSLS is the {"code":"success","data":{...}} poll envelope of
 	// lm.sls.cn and apihub.dengjia-ai.com. It is the default.
@@ -20,6 +21,11 @@ const (
 	// tokease.cn: {"object":"video.generation","status":"completed",
 	// "output":{"video_url":...},"usage":{"total_tokens":...}}.
 	FormatOpenAIVideo = "tokease-openai-video"
+	// FormatArk is Volcengine Ark's own task API, also served by resellers
+	// such as tp-api.chinadatapay.com: submit and poll on
+	// {base}/api/v3/contents/generations/tasks, poll body is the Ark task
+	// object ({"id","status":"succeeded","content":{"video_url"},"usage"}).
+	FormatArk = "ark"
 	// formatOpenAIVideoLegacy is the value saved before the protocol was
 	// renamed; channels configured with it keep using the tokease protocol.
 	formatOpenAIVideoLegacy = "openai-video"
@@ -36,14 +42,18 @@ func upstreamFormat(value string) string {
 	switch strings.TrimSpace(value) {
 	case FormatOpenAIVideo, formatOpenAIVideoLegacy:
 		return FormatOpenAIVideo
+	case FormatArk:
+		return FormatArk
 	}
 	return FormatSLS
 }
 
 // pluginState is persisted on the task at submit so polling knows which
-// upstream protocol the task was sent with.
+// upstream protocol the task was sent with, and the Ark API can report the
+// parameters the client asked for (see arkRequest).
 type pluginState struct {
-	Format string `json:"format"`
+	Format  string      `json:"format"`
+	Request *arkRequest `json:"request,omitempty"`
 }
 
 // taskFormat reads the protocol recorded at submit; known is false for tasks

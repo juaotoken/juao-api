@@ -14,6 +14,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -108,6 +109,14 @@ func (a *Adaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.
 		}
 	}
 
+	if taskErr := checkResolution(body, info, modelName); taskErr != nil {
+		return taskErr
+	}
+
+	if taskErr := recordCallback(c, body, info); taskErr != nil {
+		return taskErr
+	}
+
 	if taskErr := checkVolcAssetReferences(body, info); taskErr != nil {
 		return taskErr
 	}
@@ -131,6 +140,69 @@ func (a *Adaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.
 	}
 
 	return nil
+}
+
+// recordCallback validates the client's callback_url and records it on the
+// task, with the body format of the API it was submitted through. The gateway
+// notifies it itself; BuildRequestBody never forwards it upstream.
+func recordCallback(c *gin.Context, body map[string]any, info *relaycommon.RelayInfo) *dto.TaskError {
+	raw, present := body["callback_url"]
+	if !present || raw == nil {
+		return nil
+	}
+	callbackURL, isString := raw.(string)
+	if !isString {
+		return service.TaskErrorWrapperLocal(errors.New("callback_url must be a string"), "invalid_callback_url", http.StatusBadRequest)
+	}
+	callbackURL = strings.TrimSpace(callbackURL)
+	if callbackURL == "" {
+		return nil
+	}
+	if err := service.ValidateTaskCallbackURL(callbackURL); err != nil {
+		return service.TaskErrorWrapperLocal(err, "invalid_callback_url", http.StatusBadRequest)
+	}
+	if info == nil || info.TaskRelayInfo == nil {
+		return nil
+	}
+	info.CallbackURL = callbackURL
+	info.CallbackFormat = model.TaskCallbackFormatTask
+	if c != nil && c.Request != nil && c.Request.URL.Path == ArkTasksPath {
+		info.CallbackFormat = model.TaskCallbackFormatArk
+	}
+	return nil
+}
+
+// checkResolution rejects, before any quota is reserved or anything is sent
+// upstream, a resolution tier the model does not offer (Seedance 2.6 has no
+// 480p, 2.6 flash and 2.5 no 4k, ...). This holds whatever the model's pricing
+// mode; tiered pricing re-checks it while extracting usage facts. The profile
+// is looked up by the channel's mapped upstream name, then the client's model
+// name. An absent resolution leaves the tier to the model, an unrecognized
+// value is left to the upstream, and an undeclared model accepts every tier.
+// The message names the client's model so a channel mapping is not disclosed.
+func checkResolution(body map[string]any, info *relaycommon.RelayInfo, clientModel string) *dto.TaskError {
+	raw, present := body["resolution"]
+	if !present || raw == nil {
+		return nil
+	}
+	text, isString := raw.(string)
+	if !isString {
+		return service.TaskErrorWrapperLocal(errors.New("resolution must be a string"), "invalid_resolution", http.StatusBadRequest)
+	}
+	tier, recognized := normalizeResolution(text)
+	if !recognized {
+		return nil
+	}
+	if info != nil && info.OriginModelName != "" {
+		clientModel = info.OriginModelName
+	}
+	resolutions := modelResolutions(append(requestModels(info), clientModel)...)
+	if slices.Contains(resolutions, tier) {
+		return nil
+	}
+	return service.TaskErrorWrapperLocal(
+		fmt.Errorf("%s resolution must be one of %s", strings.TrimSpace(clientModel), strings.Join(resolutions, ", ")),
+		"invalid_resolution", http.StatusBadRequest)
 }
 
 // checkVolcAssetReferences enforces asset:// ownership on every submit route
@@ -179,7 +251,7 @@ func checkVolcAssetReferences(body map[string]any, info *relaycommon.RelayInfo) 
 // Fixed-price models (UsePrice == true) skip token estimation entirely.
 func (a *Adaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInfo) map[string]float64 {
 	resolution, _ := a.requestBody["resolution"].(string)
-	seconds := requestSeconds(a.requestBody)
+	seconds := requestSeconds(a.requestBody, requestModels(info)...)
 	tokens := estimateTokens(seconds, resolution)
 	a.recordSubmitLogUsage(info, tokens)
 	if info.PriceData.UsePrice {
@@ -271,12 +343,17 @@ func (a *Adaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
 	return common.Marshal(video)
 }
 
-// BuildRequestURL builds the submit URL: {base}/v1/video/generations.
+// BuildRequestURL builds the submit URL: {base}/v1/video/generations, or
+// {base}/api/v3/contents/generations/tasks for the Ark protocol.
 func (a *Adaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, error) {
 	if info.ChannelBaseUrl == "" {
 		return "", errors.New("channel base url is empty")
 	}
-	return strings.TrimSuffix(info.ChannelBaseUrl, "/") + "/v1/video/generations", nil
+	base := strings.TrimSuffix(info.ChannelBaseUrl, "/")
+	if a.format == FormatArk {
+		return base + arkTasksPath, nil
+	}
+	return base + "/v1/video/generations", nil
 }
 
 func (a *Adaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info *relaycommon.RelayInfo) error {
@@ -297,6 +374,10 @@ func (a *Adaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayInfo) 
 		upstreamModel = info.OriginModelName
 	}
 	body["model"] = upstreamModel
+	// The gateway polls every upstream itself and notifies the client's
+	// callback (recordCallback). A callback registered upstream would let the
+	// vendor call the client directly with its own task ids.
+	delete(body, "callback_url")
 
 	data, err := common.Marshal(body)
 	if err != nil {
@@ -334,6 +415,22 @@ func (a *Adaptor) ParseResponse(c *gin.Context, resp *http.Response, info *relay
 	if format == "" {
 		format = FormatSLS
 	}
+	if format == FormatArk {
+		// Ark answers the submit with ids only. Store an Ark-shaped queued
+		// task under the platform task id until the first poll replaces it.
+		view := map[string]any{"model": info.UpstreamModelName, "status": "queued"}
+		if view["model"] == "" {
+			view["model"] = info.OriginModelName
+		}
+		if info.TaskRelayInfo != nil && info.PublicTaskID != "" {
+			view["id"] = info.PublicTaskID
+		}
+		snapshot, err := common.Marshal(view)
+		if err != nil {
+			return nil, service.TaskErrorWrapper(err, "invalid_response", http.StatusInternalServerError)
+		}
+		body = snapshot
+	}
 	if format == FormatOpenAIVideo {
 		// Store the submit snapshot in the SLS shape with the client's model
 		// name and the status vocabulary polling uses, so the upstream's own
@@ -354,7 +451,7 @@ func (a *Adaptor) ParseResponse(c *gin.Context, resp *http.Response, info *relay
 		}
 		body = snapshot
 	}
-	state, err := common.Marshal(pluginState{Format: format})
+	state, err := common.Marshal(pluginState{Format: format, Request: arkRequestFrom(a.requestBody)})
 	if err != nil {
 		return nil, service.TaskErrorWrapper(err, "invalid_response", http.StatusInternalServerError)
 	}
@@ -372,9 +469,14 @@ func (a *Adaptor) GetChannelName() string {
 	return ChannelTypeName
 }
 
-// FetchTask polls GET {base}/v1/video/generations/{task_id}.
+// FetchTask polls GET {base}/v1/video/generations/{task_id}, or
+// {base}/api/v3/contents/generations/tasks/{task_id} for Ark tasks.
 func (a *Adaptor) FetchTask(baseURL, key string, task *model.Task, proxy string) (*http.Response, error) {
-	fullURL := strings.TrimSuffix(baseURL, "/") + "/v1/video/generations/" + url.PathEscape(task.GetUpstreamTaskID())
+	path := "/v1/video/generations/"
+	if isArkTask(task) {
+		path = arkTasksPath + "/"
+	}
+	fullURL := strings.TrimSuffix(baseURL, "/") + path + url.PathEscape(task.GetUpstreamTaskID())
 
 	req, err := http.NewRequest(http.MethodGet, fullURL, nil)
 	if err != nil {
@@ -394,7 +496,13 @@ func (a *Adaptor) FetchTask(baseURL, key string, task *model.Task, proxy string)
 // TaskInfo shape.
 func (a *Adaptor) ParseTaskResult(task *model.Task, resp *http.Response, body []byte) (*relaycommon.TaskInfo, error) {
 	var envelope pollEnvelope
-	if poll, ok := openAIPollFor(task, body); ok {
+	if isArkTask(task) {
+		poll, err := decodeArkPoll(body)
+		if err != nil {
+			return nil, err
+		}
+		envelope = pollEnvelope{Code: "success", Data: poll.volcData()}
+	} else if poll, ok := openAIPollFor(task, body); ok {
 		envelope = pollEnvelope{Code: "success", Data: poll.volcData()}
 		if envelope.Data.Status == "FAILURE" {
 			taskID := ""
@@ -468,10 +576,14 @@ func (a *Adaptor) SanitizeTaskData(body []byte) []byte {
 	return a.SanitizeTaskDataForTask(nil, body)
 }
 
-// SanitizeTaskDataForTask is SanitizeTaskData with the task at hand: an
-// OpenAI-format poll (tokease.cn) is rewritten into the SLS snapshot fields
-// and labelled with the client's model name instead of the upstream's.
+// SanitizeTaskDataForTask is SanitizeTaskData with the task at hand: an Ark
+// task keeps the official Ark task object (see arkSnapshot); an OpenAI-format
+// poll (tokease.cn) is rewritten into the SLS snapshot fields and labelled
+// with the client's model name instead of the upstream's.
 func (a *Adaptor) SanitizeTaskDataForTask(task *model.Task, body []byte) []byte {
+	if isArkTask(task) {
+		return arkSnapshot(task, body)
+	}
 	if poll, ok := openAIPollFor(task, body); ok {
 		out, err := common.Marshal(poll.snapshot(task))
 		if err != nil {
