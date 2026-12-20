@@ -212,6 +212,20 @@ func UpdateOption(c *gin.Context) {
 			return
 		}
 	}
+	if option.Key == "RegisterContactEmail" {
+		email, err := setting.NormalizeRegisterContactEmail(option.Value.(string))
+		if err != nil {
+			common.ApiErrorMsg(c, err.Error())
+			return
+		}
+		// The address is what visitors see while registration is closed, so it
+		// may only be changed while registration is disabled.
+		if common.RegisterEnabled && email != setting.RegisterContactEmail {
+			common.ApiErrorMsg(c, "注册已启用时不能修改申请注册的邮箱地址，请先关闭「注册已启用」并保存")
+			return
+		}
+		option.Value = email
+	}
 	if option.Key == "TaskPublicAddress" && option.Value.(string) != "" {
 		if err := service.ValidateTaskArtifactBaseURL(option.Value.(string)); err != nil {
 			common.ApiErrorMsg(c, err.Error())
