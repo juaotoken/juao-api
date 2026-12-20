@@ -43,6 +43,7 @@ const STATUS_RELATED_KEYS = new Set([
   'ServerAddress',
   'RegisterEnabled',
   'RegisterContactEmail',
+  'CreativeCenterURL',
   'passkey.enabled',
   'passkey.rp_id',
   'passkey.legacy_rp_ids',

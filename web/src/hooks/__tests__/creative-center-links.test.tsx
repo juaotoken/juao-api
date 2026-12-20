@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NavLinkItem } from '@/components/layout/components/nav-link-item'
 import type { NavLink } from '@/components/layout/types'
 import { SidebarProvider } from '@/components/ui/sidebar'
-import { CREATIVE_CENTER_URL } from '@/lib/external-links'
+import { DEFAULT_CREATIVE_CENTER_URL } from '@/lib/external-links'
 
 import { useSidebarData } from '../use-sidebar-data'
 import { useTopNavLinks } from '../use-top-nav-links'
@@ -78,18 +78,48 @@ function wrapperWithStatus(status: Record<string, unknown>) {
   }
 }
 
+const CONFIGURED_URL = 'https://studio.example.com/app'
+
+function sidebarChatUrls(status: Record<string, unknown>) {
+  const { result } = renderHook(() => useSidebarData(), {
+    wrapper: wrapperWithStatus(status),
+  })
+  const chat = result.current.navGroups.find((g) => g.id === 'chat')
+  return chat?.items.map((item) => item.url)
+}
+
 describe('creative center sidebar link', () => {
   it('is listed right after Playground and marked external', () => {
-    const { result } = renderHook(() => useSidebarData())
+    const { result } = renderHook(() => useSidebarData(), {
+      wrapper: wrapperWithStatus({}),
+    })
     const chat = result.current.navGroups.find((g) => g.id === 'chat')
     const urls = chat?.items.map((item) => item.url)
-    expect(urls?.slice(0, 2)).toEqual(['/playground', CREATIVE_CENTER_URL])
+    expect(urls?.slice(0, 2)).toEqual([
+      '/playground',
+      DEFAULT_CREATIVE_CENTER_URL,
+    ])
     const creative = chat?.items[1] as NavLink
     expect(creative.external).toBe(true)
   })
 
+  it('opens the address configured in system information', () => {
+    expect(
+      sidebarChatUrls({ creative_center_url: CONFIGURED_URL })?.slice(0, 2)
+    ).toEqual(['/playground', CONFIGURED_URL])
+  })
+
+  it('is hidden when the configured address is empty', () => {
+    const urls = sidebarChatUrls({ creative_center_url: '' })
+    expect(urls).not.toContain(DEFAULT_CREATIVE_CENTER_URL)
+    expect(urls?.[0]).toBe('/playground')
+    expect(urls).toHaveLength(2)
+  })
+
   it('renders as a new-tab anchor in the sidebar', () => {
-    const { result } = renderHook(() => useSidebarData())
+    const { result } = renderHook(() => useSidebarData(), {
+      wrapper: wrapperWithStatus({}),
+    })
     const chat = result.current.navGroups.find((g) => g.id === 'chat')
     if (!chat) throw new Error('chat group missing')
     const items = chat.items.filter((item) => item.type !== 'chat-presets')
@@ -99,7 +129,7 @@ describe('creative center sidebar link', () => {
       </SidebarProvider>
     )
     const link = screen.getByRole('link', { name: /Creative Center/ })
-    expect(link.getAttribute('href')).toBe(CREATIVE_CENTER_URL)
+    expect(link.getAttribute('href')).toBe(DEFAULT_CREATIVE_CENTER_URL)
     expect(link.getAttribute('target')).toBe('_blank')
     expect(link.getAttribute('rel')).toBe('noopener noreferrer')
     const playground = screen.getByRole('link', { name: /Playground/ })
@@ -116,7 +146,7 @@ describe('creative center header link', () => {
     expect(titles.slice(0, 3)).toEqual(['Home', 'Creative Center', 'Console'])
     const creative = result.current[1]
     expect(creative).toMatchObject({
-      href: CREATIVE_CENTER_URL,
+      href: DEFAULT_CREATIVE_CENTER_URL,
       external: true,
     })
 
@@ -124,6 +154,24 @@ describe('creative center header link', () => {
     const anchor = screen.getByRole('link', { name: 'Creative Center' })
     expect(anchor.getAttribute('target')).toBe('_blank')
     expect(anchor.getAttribute('rel')).toBe('noopener noreferrer')
+  })
+
+  it('opens the address configured in system information', () => {
+    const { result } = renderHook(() => useTopNavLinks(), {
+      wrapper: wrapperWithStatus({ creative_center_url: CONFIGURED_URL }),
+    })
+    expect(result.current[1]).toMatchObject({
+      title: 'Creative Center',
+      href: CONFIGURED_URL,
+      external: true,
+    })
+  })
+
+  it('is hidden when the configured address is empty', () => {
+    const { result } = renderHook(() => useTopNavLinks(), {
+      wrapper: wrapperWithStatus({ creative_center_url: '  ' }),
+    })
+    expect(result.current.map((l) => l.title)).not.toContain('Creative Center')
   })
 
   it('is hidden when HeaderNavModules turns it off', () => {

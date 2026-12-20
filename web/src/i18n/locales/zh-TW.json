@@ -7080,6 +7080,10 @@
     "Registration application email": "申請註冊的郵箱地址",
     "Shown on the sign-in page while registration is disabled. Turn off Registration Enabled to change it.": "關閉註冊時顯示在登入頁上。註冊已啟用時不能修改，如需修改請先關閉「註冊已啟用」並保存。",
     "Shown on the sign-in page while registration is disabled, so visitors know where to apply for an account.": "關閉註冊時顯示在登入頁上，告訴訪客透過此郵箱申請註冊。",
-    "Volcengine Ark task API (official, chinadatapay)": "火山方舟官方任務介面（方舟官方、數據寶）"
+    "Volcengine Ark task API (official, chinadatapay)": "火山方舟官方任務介面（方舟官方、數據寶）",
+    "Creative Center URL": "創意中心 URL",
+    "Opened in a new tab from the sidebar and the header navigation. Leave empty to hide the Creative Center entries.": "側邊欄與頂部導航的「創意中心」在新分頁開啟此地址。留空則不顯示創意中心入口。",
+    "Enter an absolute http(s) URL, or leave empty to hide the Creative Center": "請填寫以 http:// 或 https:// 開頭的完整地址，留空則不顯示創意中心",
+    "Hidden: the Creative Center URL in System Information is empty.": "已隱藏：「系統資訊」中的創意中心 URL 為空。"
   }
 }

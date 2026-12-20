@@ -44,9 +44,10 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import type { SidebarData } from '@/components/layout/types'
-import { CREATIVE_CENTER_URL } from '@/lib/external-links'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
+
+import { useCreativeCenterUrl } from './use-creative-center-url'
 
 /**
  * Root navigation groups for the application sidebar.
@@ -59,6 +60,7 @@ export function useSidebarData(): SidebarData {
   const isWalletOwner = useAuthStore(
     (s) => (s.auth.user?.wallet_member_count ?? 0) > 0
   )
+  const creativeCenterUrl = useCreativeCenterUrl()
 
   return {
     navGroups: [
@@ -71,12 +73,16 @@ export function useSidebarData(): SidebarData {
             url: '/playground',
             icon: FlaskConical,
           },
-          {
-            title: t('Creative Center'),
-            url: CREATIVE_CENTER_URL,
-            icon: Palette,
-            external: true,
-          },
+          ...(creativeCenterUrl
+            ? [
+                {
+                  title: t('Creative Center'),
+                  url: creativeCenterUrl,
+                  icon: Palette,
+                  external: true,
+                },
+              ]
+            : []),
           {
             title: t('Chat'),
             icon: MessageSquare,

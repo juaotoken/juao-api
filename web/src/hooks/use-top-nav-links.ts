@@ -20,7 +20,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useStatus } from '@/hooks/use-status'
-import { CREATIVE_CENTER_URL } from '@/lib/external-links'
+import { creativeCenterUrlFromStatus } from '@/lib/external-links'
 import { parseHeaderNavModulesFromStatus } from '@/lib/nav-modules'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -56,6 +56,10 @@ export function useTopNavLinks(): TopNavLink[] {
     )
   }, [status])
 
+  const creativeCenterUrl = creativeCenterUrlFromStatus(
+    status as Record<string, unknown> | null
+  )
+
   // Documentation link (may be external)
   const docsLink: string | undefined = status?.docs_link as string | undefined
 
@@ -68,11 +72,11 @@ export function useTopNavLinks(): TopNavLink[] {
     links.push({ title: t('Home'), href: '/' })
   }
 
-  // Creative Center (external, new tab)
-  if (modules?.creative !== false) {
+  // Creative Center (external, new tab); hidden while its URL is empty
+  if (modules?.creative !== false && creativeCenterUrl) {
     links.push({
       title: t('Creative Center'),
-      href: CREATIVE_CENTER_URL,
+      href: creativeCenterUrl,
       external: true,
     })
   }

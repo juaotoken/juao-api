@@ -1,3 +1,5 @@
+import { DEFAULT_CREATIVE_CENTER_URL } from '@/lib/external-links'
+
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -33,6 +35,7 @@ const defaultSiteSettings: SiteSettings = {
   HomePageContent: '',
   ServerAddress: '',
   TaskPublicAddress: '',
+  CreativeCenterURL: DEFAULT_CREATIVE_CENTER_URL,
   'general_setting.docs_link': '',
   'legal.user_agreement': '',
   'legal.privacy_policy': '',

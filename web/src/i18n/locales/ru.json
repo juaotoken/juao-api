@@ -7032,6 +7032,10 @@
     "This page lists the members who spend from your wallet. Members are added by the administrator; contact them if you need one.": "This page lists the members who spend from your wallet. Members are added by the administrator; contact them if you need one.",
     "Totals per account (you and your members), model and date in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.": "Totals per account (you and your members), model and date in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.",
     "You are not a paid primary account": "You are not a paid primary account",
-    "Volcengine Ark task API (official, chinadatapay)": "Volcengine Ark task API (official, chinadatapay)"
+    "Volcengine Ark task API (official, chinadatapay)": "Volcengine Ark task API (official, chinadatapay)",
+    "Creative Center URL": "Creative Center URL",
+    "Opened in a new tab from the sidebar and the header navigation. Leave empty to hide the Creative Center entries.": "Opened in a new tab from the sidebar and the header navigation. Leave empty to hide the Creative Center entries.",
+    "Enter an absolute http(s) URL, or leave empty to hide the Creative Center": "Enter an absolute http(s) URL, or leave empty to hide the Creative Center",
+    "Hidden: the Creative Center URL in System Information is empty.": "Hidden: the Creative Center URL in System Information is empty."
   }
 }

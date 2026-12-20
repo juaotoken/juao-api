@@ -43,6 +43,7 @@ const SITE_SECTIONS = [
           HomePageContent: settings.HomePageContent,
           ServerAddress: settings.ServerAddress,
           TaskPublicAddress: settings.TaskPublicAddress,
+          CreativeCenterURL: settings.CreativeCenterURL,
           general_setting: {
             docs_link: settings['general_setting.docs_link'],
           },

@@ -31,7 +31,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Switch } from '@/components/ui/switch'
-import { CREATIVE_CENTER_URL } from '@/lib/external-links'
+import { useCreativeCenterUrl } from '@/hooks/use-creative-center-url'
 
 import {
   SettingsControlChildren,
@@ -108,6 +108,7 @@ export function HeaderNavigationSection({
   initialSerialized,
 }: HeaderNavigationSectionProps) {
   const { t } = useTranslation()
+  const creativeCenterUrl = useCreativeCenterUrl()
   const updateOption = useUpdateOption()
   const formDefaults = useMemo(() => toFormValues(config), [config])
 
@@ -168,9 +169,9 @@ export function HeaderNavigationSection({
     {
       key: 'creative',
       title: t('Creative Center'),
-      description: t('Opens {{url}} in a new tab.', {
-        url: CREATIVE_CENTER_URL,
-      }),
+      description: creativeCenterUrl
+        ? t('Opens {{url}} in a new tab.', { url: creativeCenterUrl })
+        : t('Hidden: the Creative Center URL in System Information is empty.'),
     },
     {
       key: 'console',

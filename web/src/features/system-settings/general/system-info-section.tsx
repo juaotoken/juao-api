@@ -44,6 +44,10 @@ import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useSettingsForm } from '../hooks/use-settings-form'
 import { useUpdateOption } from '../hooks/use-update-option'
+import {
+  isValidCreativeCenterUrl,
+  normalizeCreativeCenterUrl,
+} from './creative-center-url'
 import { isValidTaskPublicAddress } from './task-public-address'
 
 const _systemInfoSchema = z.object({
@@ -54,6 +58,7 @@ const _systemInfoSchema = z.object({
   Footer: z.string().optional(),
   About: z.string().optional(),
   HomePageContent: z.string().optional(),
+  CreativeCenterURL: z.string(),
   general_setting: z.object({
     docs_link: z.string(),
   }),
@@ -86,6 +91,7 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
     Footer: normalizeValue(defaultValues.Footer),
     About: normalizeValue(defaultValues.About),
     HomePageContent: normalizeValue(defaultValues.HomePageContent),
+    CreativeCenterURL: normalizeValue(defaultValues.CreativeCenterURL),
     general_setting: {
       docs_link: normalizeValue(defaultValues.general_setting?.docs_link),
     },
@@ -110,6 +116,12 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
     Footer: z.string().optional(),
     About: z.string().optional(),
     HomePageContent: z.string().optional(),
+    CreativeCenterURL: z.string().refine(isValidCreativeCenterUrl, {
+      error: () =>
+        t(
+          'Enter an absolute http(s) URL, or leave empty to hide the Creative Center'
+        ),
+    }),
     general_setting: z.object({
       docs_link: z.string(),
     }),
@@ -132,6 +144,9 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
           let v = normalizeValue(value)
           if (key === 'ServerAddress' || key === 'TaskPublicAddress') {
             v = v.replace(/\/+$/, '')
+          }
+          if (key === 'CreativeCenterURL') {
+            v = normalizeCreativeCenterUrl(v)
           }
           await updateOption.mutateAsync({
             key,
@@ -248,6 +263,28 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
                     </FormControl>
                     <FormDescription>
                       {t('Link to your documentation site')}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='CreativeCenterURL'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Creative Center URL')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder='https://creative.juaotoken.com'
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Opened in a new tab from the sidebar and the header navigation. Leave empty to hide the Creative Center entries.'
+                      )}
                     </FormDescription>
                     <FormMessage />
                   </FormItem>

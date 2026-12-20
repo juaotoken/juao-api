@@ -226,6 +226,14 @@ func UpdateOption(c *gin.Context) {
 		}
 		option.Value = email
 	}
+	if option.Key == "CreativeCenterURL" {
+		creativeURL, err := setting.NormalizeCreativeCenterURL(option.Value.(string))
+		if err != nil {
+			common.ApiErrorMsg(c, err.Error())
+			return
+		}
+		option.Value = creativeURL
+	}
 	if option.Key == "TaskPublicAddress" && option.Value.(string) != "" {
 		if err := service.ValidateTaskArtifactBaseURL(option.Value.(string)); err != nil {
 			common.ApiErrorMsg(c, err.Error())
