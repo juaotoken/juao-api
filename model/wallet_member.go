@@ -61,8 +61,14 @@ type WalletMember struct {
 	PeriodLimit int64  `json:"period_limit" gorm:"type:bigint;not null;default:-1"`
 	PeriodUsed  int64  `json:"period_used" gorm:"type:bigint;not null;default:0"`
 	PeriodStart int64  `json:"period_start" gorm:"type:bigint;not null;default:0"`
-	CreatedAt   int64  `json:"created_at" gorm:"type:bigint"`
-	UpdatedAt   int64  `json:"updated_at" gorm:"type:bigint"`
+	// 今日 / 本月用量与所属周期起点：不论设置的周期类型是什么都同时累计，
+	// 切换周期类型时直接取对应一组作为新周期的已用额度。
+	DayUsed    int64 `json:"day_used" gorm:"type:bigint;not null;default:0"`
+	DayStart   int64 `json:"day_start" gorm:"type:bigint;not null;default:0"`
+	MonthUsed  int64 `json:"month_used" gorm:"type:bigint;not null;default:0"`
+	MonthStart int64 `json:"month_start" gorm:"type:bigint;not null;default:0"`
+	CreatedAt  int64 `json:"created_at" gorm:"type:bigint"`
+	UpdatedAt  int64 `json:"updated_at" gorm:"type:bigint"`
 }
 
 // WalletCredit 记录成员充值进主账号钱包的流水，供主账号查看。
@@ -179,6 +185,36 @@ func (c WalletCharge) IsMember() bool {
 	return c.PayerId > 0 && c.PayerId != c.UserId
 }
 
+// migrateWalletMemberUsageCounters 为升级前就存在的成员行补出今日 / 本月用量。
+// 旧版本只记了 period_used：每日周期的行补今日用量，本月用量也至少有今日这部分；
+// 每月周期的行补本月用量，今日用量无从得知，保持 0。
+// 只处理两组计数都从未写过的行（新版本任何一次扣费都会写入两个起点），可重复执行。
+func migrateWalletMemberUsageCounters(db *gorm.DB) error {
+	var rows []WalletMember
+	err := db.Where("day_start = 0 AND month_start = 0 AND period_start > 0 AND period_used > 0 AND period_type IN ?",
+		[]string{WalletPeriodDay, WalletPeriodMonth}).Find(&rows).Error
+	if err != nil {
+		return err
+	}
+	for _, m := range rows {
+		updates := map[string]any{
+			"month_used":  m.PeriodUsed,
+			"month_start": walletPeriodStart(WalletPeriodMonth, time.Unix(m.PeriodStart, 0)),
+		}
+		if m.PeriodType == WalletPeriodDay {
+			updates["day_used"] = m.PeriodUsed
+			updates["day_start"] = m.PeriodStart
+		}
+		err := db.Model(&WalletMember{}).
+			Where("user_id = ? AND day_start = 0 AND month_start = 0", m.UserId).
+			Updates(updates).Error
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // walletPeriodStartExpr 按行上的 period_type 选出 day/month 周期起点。
 const walletPeriodStartExpr = "(CASE period_type WHEN 'day' THEN ? WHEN 'month' THEN ? ELSE 0 END)"
 
@@ -201,44 +237,60 @@ func adjustWalletMemberUsage(c WalletCharge, delta int64, enforce bool) (bool, e
 	}
 	snapDay := walletPeriodStart(WalletPeriodDay, snapshot)
 	snapMonth := walletPeriodStart(WalletPeriodMonth, snapshot)
-	const snap = walletPeriodStartExpr
+	// 三组周期用量：按 period_type 的本期用量（上限检查用），以及始终累计的今日 / 本月用量。
+	// guard 为空表示该组不论周期类型都调整。
+	counters := []struct {
+		used, start, guard, snap string
+		snapArgs                 []any
+	}{
+		{"period_used", "period_start", "period_type <> '' AND ", walletPeriodStartExpr, []any{snapDay, snapMonth}},
+		{"day_used", "day_start", "", "?", []any{snapDay}},
+		{"month_used", "month_start", "", "?", []any{snapMonth}},
+	}
+	var set strings.Builder
+	var args []any
+	for _, k := range counters {
+		switch {
+		case delta < 0:
+			// 退款：只回退快照所属周期的用量，不低于 0
+			fmt.Fprintf(&set, "%[1]s = CASE WHEN %[3]s%[2]s = %[4]s THEN (CASE WHEN %[1]s > ? THEN %[1]s - ? ELSE 0 END) ELSE %[1]s END, ",
+				k.used, k.start, k.guard, k.snap)
+			args = append(append(args, k.snapArgs...), -delta, -delta)
+		case !enforce:
+			// 结算补扣：快照周期比行上的新则开新周期，相同则累加，已翻过则不计
+			fmt.Fprintf(&set, "%[1]s = CASE WHEN %[2]s < %[3]s THEN ? WHEN %[2]s = %[3]s THEN %[1]s + ? ELSE %[1]s END, "+
+				"%[2]s = CASE WHEN %[2]s < %[3]s THEN %[3]s ELSE %[2]s END, ",
+				k.used, k.start, k.snap)
+			args = append(args, k.snapArgs...)
+			args = append(args, delta)
+			args = append(args, k.snapArgs...)
+			args = append(args, delta)
+			args = append(args, k.snapArgs...)
+			args = append(args, k.snapArgs...)
+		default:
+			// 预扣：按当前周期累加，到期的周期清零后重新计
+			fmt.Fprintf(&set, "%[1]s = CASE WHEN %[2]s < %[3]s THEN ? ELSE %[1]s + ? END, %[2]s = %[3]s, ",
+				k.used, k.start, k.snap)
+			args = append(args, k.snapArgs...)
+			args = append(args, delta, delta)
+			args = append(args, k.snapArgs...)
+		}
+	}
 	if delta < 0 {
-		refund := -delta
-		result := DB.Exec(
-			"UPDATE wallet_members SET "+
-				"period_used = CASE WHEN period_type <> '' AND period_start = "+snap+" THEN (CASE WHEN period_used > ? THEN period_used - ? ELSE 0 END) ELSE period_used END, "+
-				"total_used = CASE WHEN total_used > ? THEN total_used - ? ELSE 0 END, "+
-				"updated_at = ? "+
-				"WHERE user_id = ? AND owner_id = ?",
-			snapDay, snapMonth, refund, refund, refund, refund, nowUnix, c.UserId, c.PayerId,
-		)
-		return result.RowsAffected == 1, result.Error
+		set.WriteString("total_used = CASE WHEN total_used > ? THEN total_used - ? ELSE 0 END, ")
+		args = append(args, -delta, -delta)
+	} else {
+		set.WriteString("total_used = total_used + ?, ")
+		args = append(args, delta)
 	}
-	if !enforce {
-		result := DB.Exec(
-			"UPDATE wallet_members SET "+
-				"period_used = CASE WHEN period_start < "+snap+" THEN ? WHEN period_start = "+snap+" THEN period_used + ? ELSE period_used END, "+
-				"total_used = total_used + ?, "+
-				"period_start = CASE WHEN period_start < "+snap+" THEN "+snap+" ELSE period_start END, "+
-				"updated_at = ? "+
-				"WHERE user_id = ? AND owner_id = ?",
-			snapDay, snapMonth, delta, snapDay, snapMonth, delta, delta,
-			snapDay, snapMonth, snapDay, snapMonth, nowUnix, c.UserId, c.PayerId,
-		)
-		return result.RowsAffected == 1, result.Error
+	query := "UPDATE wallet_members SET " + set.String() + "updated_at = ? WHERE user_id = ? AND owner_id = ?"
+	args = append(args, nowUnix, c.UserId, c.PayerId)
+	if enforce {
+		query += " AND (total_limit < 0 OR total_used + ? <= total_limit)" +
+			" AND (period_type = '' OR period_limit < 0 OR (CASE WHEN period_start < " + walletPeriodStartExpr + " THEN 0 ELSE period_used END) + ? <= period_limit)"
+		args = append(args, delta, snapDay, snapMonth, delta)
 	}
-	result := DB.Exec(
-		"UPDATE wallet_members SET "+
-			"period_used = CASE WHEN period_start < "+snap+" THEN ? ELSE period_used + ? END, "+
-			"total_used = total_used + ?, "+
-			"period_start = "+snap+", "+
-			"updated_at = ? "+
-			"WHERE user_id = ? AND owner_id = ?"+
-			" AND (total_limit < 0 OR total_used + ? <= total_limit)"+
-			" AND (period_type = '' OR period_limit < 0 OR (CASE WHEN period_start < "+snap+" THEN 0 ELSE period_used END) + ? <= period_limit)",
-		snapDay, snapMonth, delta, delta, delta, snapDay, snapMonth, nowUnix, c.UserId, c.PayerId,
-		delta, snapDay, snapMonth, delta,
-	)
+	result := DB.Exec(query, args...)
 	return result.RowsAffected == 1, result.Error
 }
 
@@ -585,8 +637,17 @@ func UpdateWalletMemberLimits(memberId int, ownerId int, limits WalletMemberLimi
 			"updated_at":   now.Unix(),
 		}
 		if before.PeriodType != limits.PeriodType {
-			updates["period_used"] = 0
-			updates["period_start"] = walletPeriodStart(limits.PeriodType, now)
+			// 新周期的已用额度直接取同时累计的今日 / 本月用量（仍在当前周期内才算）
+			start := walletPeriodStart(limits.PeriodType, now)
+			var used int64
+			switch {
+			case limits.PeriodType == WalletPeriodDay && before.DayStart == start:
+				used = before.DayUsed
+			case limits.PeriodType == WalletPeriodMonth && before.MonthStart == start:
+				used = before.MonthUsed
+			}
+			updates["period_used"] = used
+			updates["period_start"] = start
 		}
 		return tx.Model(&WalletMember{}).Where("user_id = ?", memberId).Updates(updates).Error
 	})

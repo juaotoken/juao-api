@@ -255,11 +255,143 @@ func TestUpdateWalletMemberLimitsScopedToOwner(t *testing.T) {
 	require.NoError(t, UpdateWalletMemberLimits(member.Id, owner.Id, WalletMemberLimits{TotalLimit: 500, PeriodType: WalletPeriodMonth, PeriodLimit: 300}))
 	m = getWalletMemberFromDB(t, member.Id)
 	assert.Equal(t, WalletPeriodMonth, m.PeriodType)
-	assert.EqualValues(t, 0, m.PeriodUsed, "changing period type restarts the period")
+	assert.EqualValues(t, 40, m.PeriodUsed, "switching to monthly carries over this month's usage")
 	assert.Equal(t, time.Date(2026, 12, 1, 0, 0, 0, 0, walletLocation).Unix(), m.PeriodStart)
 
 	// 0 = admin-only override (owner id 0) is allowed.
 	require.NoError(t, UpdateWalletMemberLimits(member.Id, 0, unlimitedWalletLimits()))
+}
+
+// 切换周期类型时，新周期的已用额度取自同时累计的今日 / 本月用量，而不是清零。
+func TestUpdateWalletMemberLimitsCarriesUsageAcrossPeriodTypes(t *testing.T) {
+	yesterday := time.Date(2026, 12, 17, 10, 0, 0, 0, walletLocation)
+	today := time.Date(2026, 12, 18, 15, 0, 0, 0, walletLocation)
+	dayStart := time.Date(2026, 12, 18, 0, 0, 0, 0, walletLocation).Unix()
+	monthStart := time.Date(2026, 12, 1, 0, 0, 0, 0, walletLocation).Unix()
+	daily := WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodDay, PeriodLimit: 100}
+	monthly := WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodMonth, PeriodLimit: 150}
+	none := WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodNone, PeriodLimit: -1}
+
+	cases := []struct {
+		name      string
+		initial   WalletMemberLimits
+		via       []WalletMemberLimits // 中途经过的周期设置，期间当天再花 10
+		final     WalletMemberLimits
+		wantUsed  int64
+		wantStart int64
+		wantRoom  int // 切换后还能再预扣的最大额度
+	}{
+		{name: "day to month", initial: daily, final: monthly, wantUsed: 130, wantStart: monthStart, wantRoom: 20},
+		{name: "day to none to month", initial: daily, via: []WalletMemberLimits{none}, final: monthly, wantUsed: 140, wantStart: monthStart, wantRoom: 10},
+		{name: "month to day", initial: WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodMonth, PeriodLimit: 1000}, final: WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodDay, PeriodLimit: 120}, wantUsed: 100, wantStart: dayStart, wantRoom: 20},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			truncateTables(t)
+			resetBatchUpdateTestState(t)
+			setWalletTestNow(t, yesterday)
+			owner, member := bindTestMember(t, 10000, 0, tc.initial)
+			reserved, err := ReserveWalletQuota(member.Id, 30)
+			require.NoError(t, err)
+			require.True(t, reserved)
+
+			setWalletTestNow(t, today)
+			reserved, err = ReserveWalletQuota(member.Id, 100)
+			require.NoError(t, err)
+			require.True(t, reserved)
+
+			for _, limits := range tc.via {
+				require.NoError(t, UpdateWalletMemberLimits(member.Id, owner.Id, limits))
+				require.NoError(t, ChargeWalletQuota(member.Id, 0, 10))
+			}
+			require.NoError(t, UpdateWalletMemberLimits(member.Id, owner.Id, tc.final))
+
+			m := getWalletMemberFromDB(t, member.Id)
+			assert.EqualValues(t, tc.wantUsed, m.PeriodUsed)
+			assert.Equal(t, tc.wantStart, m.PeriodStart)
+
+			reserved, err = ReserveWalletQuota(member.Id, tc.wantRoom+1)
+			assert.False(t, reserved)
+			var limitErr *WalletLimitError
+			require.ErrorAs(t, err, &limitErr)
+			assert.Equal(t, tc.final.PeriodType, limitErr.Kind)
+			reserved, err = ReserveWalletQuota(member.Id, tc.wantRoom)
+			require.NoError(t, err)
+			assert.True(t, reserved)
+		})
+	}
+}
+
+// 今日 / 本月两组用量按扣费快照各自归属：跨天的迟到退款只回退本月，跨月的只回退累计。
+func TestWalletMemberDayAndMonthUsageFollowChargeSnapshot(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	nov30 := time.Date(2026, 11, 30, 23, 59, 0, 0, walletLocation)
+	setWalletTestNow(t, nov30)
+	_, member := bindTestMember(t, 10000, 0, WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodDay, PeriodLimit: 1000})
+
+	lastMonth := NewWalletCharge(member.Id)
+	reserved, err := lastMonth.Reserve(500)
+	require.NoError(t, err)
+	require.True(t, reserved)
+
+	dec1 := time.Date(2026, 12, 1, 23, 59, 0, 0, walletLocation)
+	setWalletTestNow(t, dec1)
+	yesterday := NewWalletCharge(member.Id)
+	reserved, err = yesterday.Reserve(100)
+	require.NoError(t, err)
+	require.True(t, reserved)
+
+	setWalletTestNow(t, dec1.Add(2*time.Minute))
+	reserved, err = NewWalletCharge(member.Id).Reserve(10)
+	require.NoError(t, err)
+	require.True(t, reserved)
+
+	require.NoError(t, yesterday.Charge(-80))
+	require.NoError(t, yesterday.Charge(30))
+	require.NoError(t, lastMonth.Charge(-200))
+
+	m := getWalletMemberFromDB(t, member.Id)
+	assert.EqualValues(t, 10, m.DayUsed)
+	assert.Equal(t, time.Date(2026, 12, 2, 0, 0, 0, 0, walletLocation).Unix(), m.DayStart)
+	assert.EqualValues(t, 100-80+30+10, m.MonthUsed)
+	assert.Equal(t, time.Date(2026, 12, 1, 0, 0, 0, 0, walletLocation).Unix(), m.MonthStart)
+	assert.EqualValues(t, 500+100+10-80+30-200, m.TotalUsed)
+}
+
+// 升级前已有的成员行：按旧的 period_used 补出对应的今日 / 本月用量，重复执行不覆盖。
+func TestMigrateWalletMemberUsageCountersBackfillsOnce(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	now := time.Date(2026, 12, 18, 15, 0, 0, 0, walletLocation)
+	setWalletTestNow(t, now)
+	dayStart := time.Date(2026, 12, 18, 0, 0, 0, 0, walletLocation).Unix()
+	monthStart := time.Date(2026, 12, 1, 0, 0, 0, 0, walletLocation).Unix()
+
+	_, dayMember := bindTestMember(t, 1000, 0, WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodDay, PeriodLimit: 100})
+	_, monthMember := bindTestMember(t, 1000, 0, WalletMemberLimits{TotalLimit: -1, PeriodType: WalletPeriodMonth, PeriodLimit: 100})
+	// 模拟旧版本写入的行：只有 period_used，两组新计数都是 0
+	require.NoError(t, DB.Model(&WalletMember{}).Where("user_id = ?", dayMember.Id).
+		Updates(map[string]any{"period_used": 70, "period_start": dayStart}).Error)
+	require.NoError(t, DB.Model(&WalletMember{}).Where("user_id = ?", monthMember.Id).
+		Updates(map[string]any{"period_used": 90, "period_start": monthStart}).Error)
+
+	require.NoError(t, migrateWalletMemberUsageCounters(DB))
+	m := getWalletMemberFromDB(t, dayMember.Id)
+	assert.EqualValues(t, 70, m.DayUsed)
+	assert.Equal(t, dayStart, m.DayStart)
+	assert.EqualValues(t, 70, m.MonthUsed, "today's usage is the best known lower bound for this month")
+	assert.Equal(t, monthStart, m.MonthStart)
+	m = getWalletMemberFromDB(t, monthMember.Id)
+	assert.EqualValues(t, 0, m.DayUsed)
+	assert.EqualValues(t, 90, m.MonthUsed)
+	assert.Equal(t, monthStart, m.MonthStart)
+
+	require.NoError(t, ChargeWalletQuota(dayMember.Id, 0, 5))
+	require.NoError(t, migrateWalletMemberUsageCounters(DB))
+	m = getWalletMemberFromDB(t, dayMember.Id)
+	assert.EqualValues(t, 75, m.DayUsed)
+	assert.EqualValues(t, 75, m.MonthUsed)
 }
 
 func TestCreditTopUpQuotaGoesToOwnerWallet(t *testing.T) {
