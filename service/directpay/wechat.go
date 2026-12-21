@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 )
@@ -89,10 +90,45 @@ func NewWeChatPayClient(cfg WeChatPayConfig) (*WeChatPayClient, error) {
 // NativeOrder is one Native (QR code) payment.
 type NativeOrder struct {
 	OutTradeNo  string
-	Description string
+	Description string // 商品描述，商户平台与付款人账单可见
+	Attach      string // 附加数据，查询与支付通知原样返回；可为空
 	AmountFen   int64
 	NotifyURL   string
 	ExpireAt    time.Time
+}
+
+// weChatTextMaxBytes 是 description / attach 的长度上限（微信 APIv3：string(127)）。
+const weChatTextMaxBytes = 127
+
+// truncateUTF8 把 s 截到不超过 maxBytes 字节，且不切坏多字节字符。
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+// prepayPayload 是 Native / H5 下单共用的请求字段。
+func (c *WeChatPayClient) prepayPayload(order NativeOrder) map[string]any {
+	payload := map[string]any{
+		"appid":        c.cfg.AppID,
+		"mchid":        c.cfg.MchID,
+		"description":  truncateUTF8(order.Description, weChatTextMaxBytes),
+		"out_trade_no": order.OutTradeNo,
+		"notify_url":   order.NotifyURL,
+		"amount":       map[string]any{"total": order.AmountFen, "currency": "CNY"},
+	}
+	if order.Attach != "" {
+		payload["attach"] = truncateUTF8(order.Attach, weChatTextMaxBytes)
+	}
+	if !order.ExpireAt.IsZero() {
+		payload["time_expire"] = order.ExpireAt.Format(time.RFC3339)
+	}
+	return payload
 }
 
 // WeChatTransaction is the decrypted payment notification / query result.
@@ -115,18 +151,7 @@ func (c *WeChatPayClient) AppID() string { return c.cfg.AppID }
 
 // NativePrepay creates a Native order and returns its code_url (render as QR).
 func (c *WeChatPayClient) NativePrepay(ctx context.Context, order NativeOrder) (string, error) {
-	payload := map[string]any{
-		"appid":        c.cfg.AppID,
-		"mchid":        c.cfg.MchID,
-		"description":  order.Description,
-		"out_trade_no": order.OutTradeNo,
-		"notify_url":   order.NotifyURL,
-		"amount":       map[string]any{"total": order.AmountFen, "currency": "CNY"},
-	}
-	if !order.ExpireAt.IsZero() {
-		payload["time_expire"] = order.ExpireAt.Format(time.RFC3339)
-	}
-	body, err := common.Marshal(payload)
+	body, err := common.Marshal(c.prepayPayload(order))
 	if err != nil {
 		return "", err
 	}
@@ -147,20 +172,10 @@ func (c *WeChatPayClient) NativePrepay(ctx context.Context, order NativeOrder) (
 // browser) and returns h5_url. The merchant must have H5 支付 enabled and the
 // site domain registered in the merchant platform.
 func (c *WeChatPayClient) H5Prepay(ctx context.Context, order NativeOrder, payerClientIP string) (string, error) {
-	payload := map[string]any{
-		"appid":        c.cfg.AppID,
-		"mchid":        c.cfg.MchID,
-		"description":  order.Description,
-		"out_trade_no": order.OutTradeNo,
-		"notify_url":   order.NotifyURL,
-		"amount":       map[string]any{"total": order.AmountFen, "currency": "CNY"},
-		"scene_info": map[string]any{
-			"payer_client_ip": payerClientIP,
-			"h5_info":         map[string]any{"type": "Wap"},
-		},
-	}
-	if !order.ExpireAt.IsZero() {
-		payload["time_expire"] = order.ExpireAt.Format(time.RFC3339)
+	payload := c.prepayPayload(order)
+	payload["scene_info"] = map[string]any{
+		"payer_client_ip": payerClientIP,
+		"h5_info":         map[string]any{"type": "Wap"},
 	}
 	body, err := common.Marshal(payload)
 	if err != nil {

@@ -216,7 +216,7 @@ func requestDirectTopUp(c *gin.Context, provider string) {
 		directPayFail(c, "创建订单失败")
 		return
 	}
-	payment, err := startDirectPayment(ctx, provider, scene, tradeNo, directPaySubject, fen, now, c.ClientIP())
+	payment, err := startDirectPayment(ctx, provider, scene, tradeNo, directPaySubject, userId, fen, now, c.ClientIP())
 	if err != nil {
 		logger.LogError(ctx, fmt.Sprintf("%s 预下单失败 scene=%s user_id=%d trade_no=%s fen=%d error=%q", label, scene, userId, tradeNo, fen, err.Error()))
 		_ = model.UpdatePendingTopUpStatus(tradeNo, provider, common.TopUpStatusFailed)
@@ -299,7 +299,7 @@ func requestDirectSubscription(c *gin.Context, provider string) {
 		common.ApiErrorMsg(c, "创建订单失败")
 		return
 	}
-	payment, err := startDirectPayment(ctx, provider, scene, tradeNo, "钜敖套餐："+plan.Title, fen, now, c.ClientIP())
+	payment, err := startDirectPayment(ctx, provider, scene, tradeNo, "钜敖套餐："+plan.Title, userId, fen, now, c.ClientIP())
 	if err != nil {
 		logger.LogError(ctx, fmt.Sprintf("%s 套餐预下单失败 scene=%s user_id=%d trade_no=%s plan_id=%d error=%q", label, scene, userId, tradeNo, plan.Id, err.Error()))
 		_ = model.ExpireSubscriptionOrder(tradeNo, provider)
@@ -318,7 +318,15 @@ func requestDirectSubscription(c *gin.Context, provider string) {
 // code_url; mobile scenes return pay_url for the browser to open. After a
 // mobile payment the browser comes back to the wallet with direct_trade_no so
 // the page can confirm the order.
-func startDirectPayment(ctx context.Context, provider, scene, tradeNo, subject string, fen int64, createdAt time.Time, clientIP string) (gin.H, error) {
+//
+// 商品描述末尾附上付款用户名，微信 attach 写 uid 与用户名，便于在支付平台后台
+// 直接看出是谁付的款（商品描述付款人自己的账单里也能看到）。
+func startDirectPayment(ctx context.Context, provider, scene, tradeNo, subject string, userId int, fen int64, createdAt time.Time, clientIP string) (gin.H, error) {
+	attach := fmt.Sprintf("uid=%d", userId)
+	if username, err := model.GetUsernameById(userId, false); err == nil && username != "" {
+		subject += "-" + username
+		attach += ";user=" + username
+	}
 	expireAt := createdAt.Add(setting.DirectPayOrderMinutes * time.Minute)
 	callback := strings.TrimRight(service.GetCallbackAddress(), "/")
 	returnURL := paymentReturnPath("/wallet?direct_trade_no=" + url.QueryEscape(tradeNo))
@@ -338,6 +346,7 @@ func startDirectPayment(ctx context.Context, provider, scene, tradeNo, subject s
 		order := directpay.NativeOrder{
 			OutTradeNo:  tradeNo,
 			Description: subject,
+			Attach:      attach,
 			AmountFen:   fen,
 			NotifyURL:   callback + "/api/payment/wxpay/notify",
 			ExpireAt:    expireAt,

@@ -68,6 +68,7 @@ type directPayEnv struct {
 	aliKey       directTestKey
 	wxTradeState string // what the fake WeChat order query reports
 	wxQueryTotal int64
+	wxLastOrder  map[string]any // body of the last WeChat prepay request
 	aliStatus    string
 	aliTotal     string
 }
@@ -99,7 +100,11 @@ func setupDirectPayEnv(t *testing.T) *directPayEnv {
 	app := newDirectTestKey(t)
 
 	wx := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.ReadAll(r.Body)
+		reqBody, _ := io.ReadAll(r.Body)
+		if r.Method == http.MethodPost {
+			env.wxLastOrder = nil
+			_ = common.Unmarshal(reqBody, &env.wxLastOrder)
+		}
 		var body string
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/v3/pay/transactions/native":
@@ -243,6 +248,9 @@ func TestWeChatDirectPayAndNotifyCreditsExactlyOnce(t *testing.T) {
 	tradeNo, topUp := createDirectOrder(t, env, RequestWeChatDirectPay, "weixin://wxpay/bizpayurl?pr=test")
 	assert.Equal(t, model.PaymentProviderWeChatDirect, topUp.PaymentProvider)
 	assert.Equal(t, "wxpay", topUp.PaymentMethod)
+	// 微信商户平台要能看出是谁充值的
+	assert.Equal(t, "钜敖账户充值-direct-pay-user", env.wxLastOrder["description"])
+	assert.Equal(t, fmt.Sprintf("uid=%d;user=direct-pay-user", env.userId), env.wxLastOrder["attach"])
 
 	// 伪造签名：拒绝，不入账
 	forger := newDirectTestKey(t)
@@ -419,6 +427,8 @@ func TestSubscriptionDirectPayActivatesPlanOnNotify(t *testing.T) {
 	require.True(t, out.Success, resp.Body.String())
 	assert.True(t, strings.HasPrefix(out.Data.TradeNo, "SUB"))
 	assert.Equal(t, "weixin://wxpay/bizpayurl?pr=test", out.Data.CodeURL)
+	assert.Equal(t, "钜敖套餐：专业版-direct-pay-user", env.wxLastOrder["description"])
+	assert.Equal(t, fmt.Sprintf("uid=%d;user=direct-pay-user", env.userId), env.wxLastOrder["attach"])
 
 	countSubs := func() int64 {
 		var n int64

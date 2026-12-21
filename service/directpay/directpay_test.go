@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
@@ -156,6 +157,8 @@ func TestWeChatNativePrepaySignsRequestAndVerifiesResponse(t *testing.T) {
 		assert.Equal(t, "https://example.com/api/payment/wxpay/notify", req["notify_url"])
 		assert.EqualValues(t, 1234, req["amount"].(map[string]any)["total"])
 		assert.Equal(t, "CNY", req["amount"].(map[string]any)["currency"])
+		assert.Equal(t, "钜敖充值-juaoroot", req["description"])
+		assert.Equal(t, "uid=1;user=juaoroot", req["attach"])
 		body := `{"code_url":"weixin://wxpay/bizpayurl?pr=abc"}`
 		signWeChatResponse(t, w, f.platform, "PUB_KEY_ID_0001", body)
 		w.WriteHeader(http.StatusOK)
@@ -164,7 +167,8 @@ func TestWeChatNativePrepaySignsRequestAndVerifiesResponse(t *testing.T) {
 
 	codeURL, err := f.client.NativePrepay(context.Background(), NativeOrder{
 		OutTradeNo:  "USR1NOabc",
-		Description: "钜敖充值",
+		Description: "钜敖充值-juaoroot",
+		Attach:      "uid=1;user=juaoroot",
 		AmountFen:   1234,
 		NotifyURL:   "https://example.com/api/payment/wxpay/notify",
 		ExpireAt:    time.Now().Add(15 * time.Minute),
@@ -518,12 +522,18 @@ func TestWeChatH5PrepayReturnsH5URLWithSceneInfo(t *testing.T) {
 		scene := req["scene_info"].(map[string]any)
 		assert.Equal(t, "203.0.113.9", scene["payer_client_ip"])
 		assert.Equal(t, "Wap", scene["h5_info"].(map[string]any)["type"])
+		assert.Equal(t, "uid=1;user=juaoroot", req["attach"])
+		// 微信限 127 字节：超长时截断且不切坏多字节字符
+		desc := req["description"].(string)
+		assert.LessOrEqual(t, len(desc), 127)
+		assert.True(t, utf8.ValidString(desc))
+		assert.True(t, strings.HasPrefix(desc, "钜敖账户充值-"))
 		body := `{"h5_url":"https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=wx1&package=2"}`
 		signWeChatResponse(t, w, f.platform, "PUB_KEY_ID_0001", body)
 		_, _ = w.Write([]byte(body))
 	})
 	h5URL, err := f.client.H5Prepay(context.Background(), NativeOrder{
-		OutTradeNo: "USR1NOh5", Description: "d", AmountFen: 100,
+		OutTradeNo: "USR1NOh5", Description: "钜敖账户充值-" + strings.Repeat("用户", 60), Attach: "uid=1;user=juaoroot", AmountFen: 100,
 		NotifyURL: "https://e/n", ExpireAt: time.Now().Add(time.Minute),
 	}, "203.0.113.9")
 	require.NoError(t, err)
