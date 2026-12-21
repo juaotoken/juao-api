@@ -841,6 +841,18 @@ type WalletUsageSummaryItem struct {
 	Requests  int64  `json:"requests"`
 	Tokens    int64  `json:"tokens"`
 	Quota     int64  `json:"quota"`
+	// Breakdown; InputTokens includes cache reads and writes. Usage recorded
+	// before the breakdown existed only counts towards Tokens.
+	InputTokens      int64 `json:"input_tokens"`
+	OutputTokens     int64 `json:"output_tokens"`
+	CacheReadTokens  int64 `json:"cache_read_tokens"`
+	CacheWriteTokens int64 `json:"cache_write_tokens"`
+}
+
+// walletTokenCounts is one source row's usage, summed into a summary item.
+type walletTokenCounts struct {
+	Requests, Tokens, Quota                                      int64
+	InputTokens, OutputTokens, CacheReadTokens, CacheWriteTokens int64
 }
 
 // GetWalletMemberUsageSummary 按成员、日或月、模型汇总 quota_data，只统计绑定之后的数据。
@@ -875,16 +887,20 @@ func GetWalletMemberUsageSummary(ownerId int, memberId int, start int64, end int
 		return nil, err
 	}
 	sums := map[key]*WalletUsageSummaryItem{}
-	add := func(userId int, modelName string, at int64, requests, tokens, quota int64) {
+	add := func(userId int, modelName string, at int64, counts walletTokenCounts) {
 		k := key{userId, modelName, time.Unix(at, 0).In(walletLocation).Format(layout)}
 		item := sums[k]
 		if item == nil {
 			item = &WalletUsageSummaryItem{UserId: userId, Username: usernames[userId], ModelName: modelName, Bucket: k.bucket, IsOwner: userId == ownerId}
 			sums[k] = item
 		}
-		item.Requests += requests
-		item.Tokens += tokens
-		item.Quota += quota
+		item.Requests += counts.Requests
+		item.Tokens += counts.Tokens
+		item.Quota += counts.Quota
+		item.InputTokens += counts.InputTokens
+		item.OutputTokens += counts.OutputTokens
+		item.CacheReadTokens += counts.CacheReadTokens
+		item.CacheWriteTokens += counts.CacheWriteTokens
 	}
 	for _, m := range members {
 		from := max(start, m.CreatedAt)
@@ -897,20 +913,20 @@ func GetWalletMemberUsageSummary(ownerId int, memberId int, start int64, end int
 			hourEnd := m.CreatedAt - m.CreatedAt%3600 + 3600
 			logTo := min(end, hourEnd)
 			if from < logTo {
-				var logRows []struct {
-					ModelName string
-					Count     int64
-					Tokens    int64
-					Quota     int64
-				}
-				if err := LOG_DB.Model(&Log{}).
-					Select("model_name, COUNT(*) AS count, SUM(prompt_tokens) + SUM(completion_tokens) AS tokens, SUM(quota) AS quota").
+				// At most one hour of one member's logs; the breakdown needs each
+				// row's other JSON, so it is summed here rather than in SQL.
+				var logRows []Log
+				if err := LOG_DB.Select("model_name", "prompt_tokens", "completion_tokens", "quota", "other").
 					Where("user_id = ? AND type = ? AND created_at >= ? AND created_at < ?", m.UserId, LogTypeConsume, from, logTo).
-					Group("model_name").Scan(&logRows).Error; err != nil {
+					Find(&logRows).Error; err != nil {
 					return nil, err
 				}
 				for _, r := range logRows {
-					add(m.UserId, r.ModelName, from, r.Count, r.Tokens, r.Quota)
+					input, output, cacheRead, cacheWrite := LogTokenBreakdown(r.PromptTokens, r.CompletionTokens, r.Other)
+					add(m.UserId, r.ModelName, from, walletTokenCounts{
+						Requests: 1, Tokens: int64(r.PromptTokens + r.CompletionTokens), Quota: int64(r.Quota),
+						InputTokens: input, OutputTokens: output, CacheReadTokens: cacheRead, CacheWriteTokens: cacheWrite,
+					})
 				}
 			}
 			from = max(from, hourEnd)
@@ -919,20 +935,29 @@ func GetWalletMemberUsageSummary(ownerId int, memberId int, start int64, end int
 			}
 		}
 		var rows []struct {
-			ModelName string
-			CreatedAt int64
-			Count     int64
-			TokenUsed int64
-			Quota     int64
+			ModelName        string
+			CreatedAt        int64
+			Count            int64
+			TokenUsed        int64
+			Quota            int64
+			InputTokens      int64
+			OutputTokens     int64
+			CacheReadTokens  int64
+			CacheWriteTokens int64
 		}
 		if err := DB.Table("quota_data").
-			Select("model_name, created_at, SUM(count) AS count, SUM(token_used) AS token_used, SUM(quota) AS quota").
+			Select("model_name, created_at, SUM(count) AS count, SUM(token_used) AS token_used, SUM(quota) AS quota, "+
+				"SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens, "+
+				"SUM(cache_read_tokens) AS cache_read_tokens, SUM(cache_write_tokens) AS cache_write_tokens").
 			Where("user_id = ? AND created_at >= ? AND created_at < ?", m.UserId, from, end).
 			Group("model_name, created_at").Scan(&rows).Error; err != nil {
 			return nil, err
 		}
 		for _, r := range rows {
-			add(m.UserId, r.ModelName, r.CreatedAt, r.Count, r.TokenUsed, r.Quota)
+			add(m.UserId, r.ModelName, r.CreatedAt, walletTokenCounts{
+				Requests: r.Count, Tokens: r.TokenUsed, Quota: r.Quota,
+				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens, CacheReadTokens: r.CacheReadTokens, CacheWriteTokens: r.CacheWriteTokens,
+			})
 		}
 	}
 	items := make([]WalletUsageSummaryItem, 0, len(sums))

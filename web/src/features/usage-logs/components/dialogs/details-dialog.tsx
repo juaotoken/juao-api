@@ -543,6 +543,9 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const showAdminIp =
     !!props.log.ip && (showTiming || (props.isAdmin && isTopup))
   const adminInfo = other?.admin_info
+  // The caller's User-Agent: lifted to the top level for the log owner, still
+  // under admin_info in the admin view.
+  const callerUserAgent = other?.user_agent || adminInfo?.user_agent
   const rawRequest = adminInfo?.raw_request
   // method 与 url 合成一行展示；两者都缺时整行不渲染，
   // 避免在排查页面上留一个读起来像「记了但内容为空」的空值格。
@@ -733,14 +736,6 @@ export function DetailsDialog(props: DetailsDialogProps) {
             <DetailRow label={t('Retry Chain')} value={channelChain} mono />
           )}
 
-          {props.isAdmin && adminInfo?.user_agent && (
-            <DetailRow
-              label={t('User Agent')}
-              value={adminInfo.user_agent}
-              mono
-            />
-          )}
-
           {props.log.token_name && (
             <DetailRow label={t('Token')} value={props.log.token_name} mono />
           )}
@@ -762,6 +757,14 @@ export function DetailsDialog(props: DetailsDialogProps) {
                   {props.log.ip}
                 </span>
               }
+              mono
+            />
+          )}
+
+          {showTiming && callerUserAgent && (
+            <DetailRow
+              label={t('User Agent')}
+              value={<span className='break-all'>{callerUserAgent}</span>}
               mono
             />
           )}

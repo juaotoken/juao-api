@@ -23,6 +23,12 @@ type QuotaData struct {
 	TokenUsed int    `json:"token_used" gorm:"default:0"`
 	Count     int    `json:"count" gorm:"default:0"`
 	Quota     int    `json:"quota" gorm:"default:0"`
+	// Token breakdown (rows written before these columns existed hold 0).
+	// InputTokens includes cache reads and writes; see LogTokenBreakdown.
+	InputTokens      int `json:"input_tokens" gorm:"default:0"`
+	OutputTokens     int `json:"output_tokens" gorm:"default:0"`
+	CacheReadTokens  int `json:"cache_read_tokens" gorm:"default:0"`
+	CacheWriteTokens int `json:"cache_write_tokens" gorm:"default:0"`
 }
 
 type QuotaDataLogParams struct {
@@ -32,10 +38,15 @@ type QuotaDataLogParams struct {
 	Quota     int
 	CreatedAt int64
 	TokenUsed int
-	UseGroup  string
-	TokenID   int
-	ChannelID int
-	NodeName  string
+	// Breakdown, see QuotaData.
+	InputTokens      int
+	OutputTokens     int
+	CacheReadTokens  int
+	CacheWriteTokens int
+	UseGroup         string
+	TokenID          int
+	ChannelID        int
+	NodeName         string
 }
 
 func UpdateQuotaData() {
@@ -62,14 +73,15 @@ func logQuotaDataCache(quotaData *QuotaData) {
 		quotaData.ChannelID,
 		quotaData.NodeName,
 	)
-	count := quotaData.Count
-	quota := quotaData.Quota
-	tokenUsed := quotaData.TokenUsed
 	cachedQuotaData, ok := CacheQuotaData[key]
 	if ok {
-		cachedQuotaData.Count += count
-		cachedQuotaData.Quota += quota
-		cachedQuotaData.TokenUsed += tokenUsed
+		cachedQuotaData.Count += quotaData.Count
+		cachedQuotaData.Quota += quotaData.Quota
+		cachedQuotaData.TokenUsed += quotaData.TokenUsed
+		cachedQuotaData.InputTokens += quotaData.InputTokens
+		cachedQuotaData.OutputTokens += quotaData.OutputTokens
+		cachedQuotaData.CacheReadTokens += quotaData.CacheReadTokens
+		cachedQuotaData.CacheWriteTokens += quotaData.CacheWriteTokens
 		quotaData = cachedQuotaData
 	}
 	CacheQuotaData[key] = quotaData
@@ -90,6 +102,11 @@ func LogQuotaData(params QuotaDataLogParams) {
 		Count:     1,
 		Quota:     params.Quota,
 		TokenUsed: params.TokenUsed,
+
+		InputTokens:      params.InputTokens,
+		OutputTokens:     params.OutputTokens,
+		CacheReadTokens:  params.CacheReadTokens,
+		CacheWriteTokens: params.CacheWriteTokens,
 	}
 
 	CacheQuotaDataLock.Lock()
@@ -132,6 +149,11 @@ func increaseQuotaData(quotaData *QuotaData) {
 			"count":      gorm.Expr("count + ?", quotaData.Count),
 			"quota":      gorm.Expr("quota + ?", quotaData.Quota),
 			"token_used": gorm.Expr("token_used + ?", quotaData.TokenUsed),
+
+			"input_tokens":       gorm.Expr("input_tokens + ?", quotaData.InputTokens),
+			"output_tokens":      gorm.Expr("output_tokens + ?", quotaData.OutputTokens),
+			"cache_read_tokens":  gorm.Expr("cache_read_tokens + ?", quotaData.CacheReadTokens),
+			"cache_write_tokens": gorm.Expr("cache_write_tokens + ?", quotaData.CacheWriteTokens),
 		}).Error
 	if err != nil {
 		common.SysLog(fmt.Sprintf("increaseQuotaData error: %s", err))

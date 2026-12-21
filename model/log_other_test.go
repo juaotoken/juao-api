@@ -82,3 +82,17 @@ func TestLogOtherJSONStringDoesNotMutateReceiver(t *testing.T) {
 	require.Equal(t, before, after)
 	require.Equal(t, first, second)
 }
+
+// 日志属主能看到自己调用时的 User-Agent（存在 admin_info 里），其余管理信息仍隐藏。
+func TestUserLogOtherShowsOwnUserAgent(t *testing.T) {
+	stored := `{"request_path":"/v1/chat/completions","admin_info":{"user_agent":"seedance-cli/2.0","use_channel":["7"],"caller_ip":"1.2.3.4"},"root_info":{"x":1}}`
+
+	require.JSONEq(t, `{"request_path":"/v1/chat/completions","user_agent":"seedance-cli/2.0"}`,
+		formatLogOtherJSON(stored, logOtherVisibilityUser))
+	require.JSONEq(t, `{"request_path":"/v1/chat/completions"}`,
+		formatLogOtherJSON(`{"request_path":"/v1/chat/completions","admin_info":{"use_channel":["7"]}}`, logOtherVisibilityUser),
+		"logs without a user agent gain no field")
+	assert.Equal(t, "seedance-cli/2.0", LogUserAgent(stored))
+	assert.Equal(t, "app/1", LogUserAgent(`{"user_agent":"app/1"}`))
+	assert.Empty(t, LogUserAgent(`not json`))
+}

@@ -43,6 +43,27 @@ func LogCacheTokens(other string) (read int64, write int64) {
 	return read, max(number(values.CacheCreation), number(values.CacheCreation5m)+number(values.CacheCreation1h))
 }
 
+// LogTokenBreakdown splits a consume log's tokens for usage summaries.
+// input is the total input including cache reads and writes, so the cache
+// hit rate is read / input: OpenAI-style prompt_tokens already count cached
+// tokens, while Claude-style input_tokens (other.claude or
+// usage_semantic=anthropic) exclude them.
+func LogTokenBreakdown(promptTokens int, completionTokens int, other string) (input, output, read, write int64) {
+	read, write = LogCacheTokens(other)
+	input, output = int64(promptTokens), int64(completionTokens)
+	if other == "" {
+		return input, output, read, write
+	}
+	var semantic struct {
+		Claude        bool   `json:"claude"`
+		UsageSemantic string `json:"usage_semantic"`
+	}
+	if common.UnmarshalJsonStr(other, &semantic) == nil && (semantic.Claude || semantic.UsageSemantic == "anthropic") {
+		input += read + write
+	}
+	return input, output, read, write
+}
+
 // logOtherIntExpr extracts an integer key from logs.other in SQL, yielding 0
 // when the key is missing or the column is not a JSON object. Each dialect
 // needs its own JSON function; none of them may raise on malformed text,

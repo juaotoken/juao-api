@@ -7190,6 +7190,9 @@
     "By account": "按帳號",
     "By model": "按模型",
     "Your usage is paid from the primary account’s shared wallet, which it tops up and manages; its balance is not shown to members. You can keep using the service as long as the shared wallet has funds. If a request fails with “shared wallet balance is insufficient”, contact the primary account. The primary account can see your spending totals, but not your API keys, request content, IPs or logs.": "你的用量由主帳號的共享錢包支付，錢包由主帳號儲值和管理，餘額不對成員顯示。只要共享錢包有餘額就可以正常使用；如果呼叫提示「共享錢包餘額不足，請聯繫主帳號」，請聯繫主帳號儲值。主帳號能看到你的消費彙總，看不到你的 API 金鑰、請求內容、IP 和日誌。",
-    "Spending of you and your members by account, by model, or per day in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Figures are refreshed about every 5 minutes.": "按帳號、按模型或按日（北京時間）檢視你和成員的消費。不顯示成員的 API 金鑰、請求內容、IP 和日誌明細。資料約每 5 分鐘更新一次。"
+    "Spending of you and your members by account, by model, or per day in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Figures are refreshed about every 5 minutes.": "按帳號、按模型或按日（北京時間）檢視你和成員的消費。不顯示成員的 API 金鑰、請求內容、IP 和日誌明細。資料約每 5 分鐘更新一次。",
+    "Cache read tokens": "快取讀取 token",
+    "Cache write tokens": "快取寫入 token",
+    "Cache hit rate": "快取命中率"
   }
 }

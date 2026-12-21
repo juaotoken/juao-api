@@ -227,6 +227,15 @@ func formatLogOtherJSON(value string, visibility logOtherVisibility) string {
 
 	changed := false
 	if visibility == logOtherVisibilityUser {
+		// 调用方的 User-Agent 是属主自己的客户端信息，从管理信息里提出来给属主看。
+		if rawAdminInfo, exists := values[logOtherAdminInfoKey]; exists {
+			var adminInfo map[string]json.RawMessage
+			if common.Unmarshal(rawAdminInfo, &adminInfo) == nil {
+				if userAgent, ok := adminInfo["user_agent"]; ok {
+					values["user_agent"] = userAgent
+				}
+			}
+		}
 		for _, key := range []string{logOtherAdminInfoKey, logOtherRootInfoKey, logOtherAuditInfoKey} {
 			if _, exists := values[key]; exists {
 				delete(values, key)
@@ -260,4 +269,25 @@ func formatLogOtherJSON(value string, visibility logOtherVisibility) string {
 		return "{}"
 	}
 	return string(formatted)
+}
+
+// LogUserAgent returns the caller's User-Agent recorded in a log's other JSON,
+// whether still under admin_info (as stored) or already lifted for the owner.
+func LogUserAgent(other string) string {
+	if other == "" {
+		return ""
+	}
+	var values struct {
+		UserAgent string `json:"user_agent"`
+		AdminInfo struct {
+			UserAgent string `json:"user_agent"`
+		} `json:"admin_info"`
+	}
+	if common.UnmarshalJsonStr(other, &values) != nil {
+		return ""
+	}
+	if values.UserAgent != "" {
+		return values.UserAgent
+	}
+	return values.AdminInfo.UserAgent
 }

@@ -37,7 +37,12 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import { getWalletMemberUsage } from '../api'
 import { usageToCsv } from '../lib/csv'
 import { beijingDate, beijingDayRange, type DayRangeError } from '../lib/range'
-import { summarizeUsage, type UsageView } from '../lib/summary'
+import {
+  cacheHitRate,
+  hasTokenBreakdown,
+  summarizeUsage,
+  type UsageView,
+} from '../lib/summary'
 import type { WalletUsageItem } from '../types'
 
 type Granularity = 'day' | 'month'
@@ -123,10 +128,32 @@ export function UsageTab() {
       header: t('Requests'),
       cell: (i) => formatNumber(i.requests, locale),
     },
+    ...(
+      [
+        ['input', t('Input tokens'), (i) => i.input_tokens],
+        ['output', t('Output tokens'), (i) => i.output_tokens],
+        ['cache-read', t('Cache read tokens'), (i) => i.cache_read_tokens],
+        ['cache-write', t('Cache write tokens'), (i) => i.cache_write_tokens],
+      ] as const satisfies readonly [
+        string,
+        string,
+        (i: WalletUsageItem) => number,
+      ][]
+    ).map(
+      ([id, header, value]): StaticDataTableColumn<WalletUsageItem> => ({
+        id,
+        header,
+        cell: (i) =>
+          hasTokenBreakdown(i) ? formatNumber(value(i), locale) : '—',
+      })
+    ),
     {
-      id: 'tokens',
-      header: t('Tokens'),
-      cell: (i) => formatNumber(i.tokens, locale),
+      id: 'hit-rate',
+      header: t('Cache hit rate'),
+      cell: (i) => {
+        const rate = cacheHitRate(i)
+        return rate === null ? '—' : `${(rate * 100).toFixed(1)}%`
+      },
     },
     { id: 'quota', header: t('Amount'), cell: (i) => formatQuota(i.quota) },
     {

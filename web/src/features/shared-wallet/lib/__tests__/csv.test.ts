@@ -30,6 +30,10 @@ const item: WalletUsageItem = {
   requests: 3,
   tokens: 120,
   quota: 1_234_567,
+  input_tokens: 100,
+  output_tokens: 20,
+  cache_read_tokens: 40,
+  cache_write_tokens: 5,
 }
 
 const options = {
@@ -41,10 +45,10 @@ describe('member usage CSV export', () => {
   test('header names the currency and the amount is a plain number', () => {
     const lines = usageToCsv([item], options).split('\n')
     expect(lines[0]).toBe(
-      'date,account,account_type,model,requests,tokens,amount_CNY,quota'
+      'date,account,account_type,model,requests,tokens,amount_CNY,quota,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cache_hit_rate'
     )
     expect(lines[1]).toBe(
-      '2026-12-18,alice,member,gpt-x,3,120,2.469134,1234567'
+      '2026-12-18,alice,member,gpt-x,3,120,2.469134,1234567,100,20,40,5,0.4000'
     )
   })
 
@@ -54,8 +58,16 @@ describe('member usage CSV export', () => {
       options
     )
     expect(csv.split('\n')[1]).toBe(
-      '2026-12-18,"a,""b""",owner,gpt-x,3,120,0.000000,0'
+      '2026-12-18,"a,""b""",owner,gpt-x,3,120,0.000000,0,100,20,40,5,0.4000'
     )
+  })
+
+  test('rows without input leave the hit rate empty', () => {
+    const line = usageToCsv(
+      [{ ...item, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 }],
+      options
+    ).split('\n')[1]
+    expect(line.endsWith(',0,0,0,5,')).toBe(true)
   })
 
   test.each(['=1+1', '+cmd', '-2', '@SUM(A1)', '\tx', '\rx'])(

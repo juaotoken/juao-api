@@ -112,8 +112,9 @@ func TestRecordLogDoesNotAttachClientIpToTopupAndSystemLogs(t *testing.T) {
 	}
 }
 
-// 消费日志记录客户端 User-Agent，且只放在 admin_info 下（普通用户查询时被剥离）。
-func TestRecordConsumeLogStoresUserAgentAdminOnly(t *testing.T) {
+// 消费日志把客户端 User-Agent 存在 admin_info 下；日志属主查询时只提出 UA 本身，
+// admin_info 其余内容仍被剥离。
+func TestRecordConsumeLogStoresUserAgentForOwnerView(t *testing.T) {
 	truncateTables(t)
 	user := newClientIpTestUser(t, "ua-consume", dto.UserSetting{})
 
@@ -135,6 +136,9 @@ func TestRecordConsumeLogStoresUserAgentAdminOnly(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "seedance-cli/2.0 (darwin arm64)", adminInfo["user_agent"])
 
-	// 普通用户视角的投影必须整段去掉 admin_info。
-	assert.NotContains(t, formatLogOtherJSON(entry.Other, logOtherVisibilityUser), "seedance-cli")
+	userView := formatLogOtherJSON(entry.Other, logOtherVisibilityUser)
+	assert.NotContains(t, userView, "admin_info")
+	var projected map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(userView, &projected))
+	assert.Equal(t, "seedance-cli/2.0 (darwin arm64)", projected["user_agent"])
 }

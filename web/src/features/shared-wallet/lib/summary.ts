@@ -38,6 +38,10 @@ export function summarizeUsage(
       current.requests += item.requests
       current.tokens += item.tokens
       current.quota += item.quota
+      current.input_tokens += item.input_tokens
+      current.output_tokens += item.output_tokens
+      current.cache_read_tokens += item.cache_read_tokens
+      current.cache_write_tokens += item.cache_write_tokens
       continue
     }
     totals.set(key, {
@@ -49,7 +53,25 @@ export function summarizeUsage(
       requests: item.requests,
       tokens: item.tokens,
       quota: item.quota,
+      input_tokens: item.input_tokens,
+      output_tokens: item.output_tokens,
+      cache_read_tokens: item.cache_read_tokens,
+      cache_write_tokens: item.cache_write_tokens,
     })
   }
   return [...totals.values()].sort((a, b) => b.quota - a.quota)
+}
+
+/**
+ * Share of input tokens served from cache, or null when the row has no input
+ * breakdown (no input, or usage recorded before the breakdown existed).
+ */
+export function cacheHitRate(item: WalletUsageItem): number | null {
+  if (!(item.input_tokens > 0)) return null
+  return item.cache_read_tokens / item.input_tokens
+}
+
+/** Usage recorded before the breakdown existed only has the token total. */
+export function hasTokenBreakdown(item: WalletUsageItem): boolean {
+  return item.input_tokens + item.output_tokens > 0 || item.tokens === 0
 }

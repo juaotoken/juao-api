@@ -45,7 +45,7 @@ const (
 var logExportCSVHeader = []string{
 	"id", "created_at", "时间", "type", "类型", "username", "token_name",
 	"model_name", "group", "amount_cny", "prompt_tokens", "completion_tokens",
-	"cache_read_tokens", "cache_write_tokens", "use_time", "is_stream", "ip", "request_id", "upstream_request_id", "content",
+	"cache_read_tokens", "cache_write_tokens", "use_time", "is_stream", "ip", "request_id", "upstream_request_id", "content", "user_agent",
 }
 
 type LogExportFilters struct {
@@ -346,6 +346,7 @@ func logExportRow(log *model.Log) []string {
 		log.RequestId,
 		log.UpstreamRequestId,
 		log.Content,
+		model.LogUserAgent(log.Other),
 	}
 }
 

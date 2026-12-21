@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { describe, expect, test } from 'vitest'
 
 import type { WalletUsageItem } from '../../types'
-import { summarizeUsage } from '../summary'
+import { cacheHitRate, hasTokenBreakdown, summarizeUsage } from '../summary'
 
 const row = (
   user_id: number,
@@ -36,6 +36,10 @@ const row = (
   requests: 1,
   tokens: 10,
   quota,
+  input_tokens: 8,
+  output_tokens: 2,
+  cache_read_tokens: 4,
+  cache_write_tokens: 1,
 })
 
 const rows = [
@@ -69,9 +73,39 @@ describe('summarizeUsage', () => {
     expect(result.every((r) => r.username === '')).toBe(true)
   })
 
+  test('the token breakdown is summed too', () => {
+    const alice = summarizeUsage(rows, 'member').find(
+      (r) => r.username === 'alice'
+    )
+    expect(alice).toMatchObject({
+      input_tokens: 24,
+      output_tokens: 6,
+      cache_read_tokens: 12,
+      cache_write_tokens: 3,
+    })
+  })
+
   test('no rows gives an empty summary without mutating the input', () => {
     expect(summarizeUsage([], 'member')).toEqual([])
     summarizeUsage(rows, 'model')
     expect(rows[0].quota).toBe(100)
+  })
+})
+
+describe('cacheHitRate', () => {
+  test('is cache reads over total input', () => {
+    expect(cacheHitRate(row(2, 'a', 'gpt', 1))).toBe(0.5)
+  })
+
+  test('is null without input, e.g. usage recorded before the breakdown', () => {
+    const legacy = {
+      ...row(2, 'a', 'gpt', 1),
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+    }
+    expect(cacheHitRate(legacy)).toBeNull()
+    expect(hasTokenBreakdown(legacy)).toBe(false)
+    expect(hasTokenBreakdown({ ...legacy, tokens: 0 })).toBe(true)
   })
 })

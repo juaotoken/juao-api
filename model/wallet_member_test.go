@@ -422,8 +422,8 @@ func TestWalletMemberUsageSummaryScopedToOwnerAndBindTime(t *testing.T) {
 
 	rows := []QuotaData{
 		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: bindTime.Add(-time.Hour).Unix(), Count: 9, Quota: 900, TokenUsed: 9, TokenID: 1},
-		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: bindTime.Add(time.Hour).Unix(), Count: 2, Quota: 200, TokenUsed: 20, TokenID: 1},
-		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: bindTime.Add(2 * time.Hour).Unix(), Count: 1, Quota: 100, TokenUsed: 10, TokenID: 2},
+		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: bindTime.Add(time.Hour).Unix(), Count: 2, Quota: 200, TokenUsed: 20, TokenID: 1, InputTokens: 16, OutputTokens: 4, CacheReadTokens: 8, CacheWriteTokens: 2},
+		{UserID: member.Id, Username: member.Username, ModelName: "m1", CreatedAt: bindTime.Add(2 * time.Hour).Unix(), Count: 1, Quota: 100, TokenUsed: 10, TokenID: 2, InputTokens: 7, OutputTokens: 3, CacheReadTokens: 1},
 		{UserID: member.Id, Username: member.Username, ModelName: "m2", CreatedAt: bindTime.Add(26 * time.Hour).Unix(), Count: 1, Quota: 50, TokenUsed: 5},
 		{UserID: foreign.Id, Username: foreign.Username, ModelName: "m1", CreatedAt: bindTime.Add(time.Hour).Unix(), Count: 7, Quota: 700},
 	}
@@ -434,7 +434,8 @@ func TestWalletMemberUsageSummaryScopedToOwnerAndBindTime(t *testing.T) {
 	items, err := GetWalletMemberUsageSummary(owner.Id, 0, start, end, WalletPeriodDay)
 	require.NoError(t, err)
 	require.Len(t, items, 2)
-	assert.Equal(t, WalletUsageSummaryItem{UserId: member.Id, Username: member.Username, ModelName: "m1", Bucket: "2026-12-10", Requests: 3, Tokens: 30, Quota: 300}, items[0])
+	assert.Equal(t, WalletUsageSummaryItem{UserId: member.Id, Username: member.Username, ModelName: "m1", Bucket: "2026-12-10", Requests: 3, Tokens: 30, Quota: 300,
+		InputTokens: 23, OutputTokens: 7, CacheReadTokens: 9, CacheWriteTokens: 2}, items[0])
 	assert.Equal(t, WalletUsageSummaryItem{UserId: member.Id, Username: member.Username, ModelName: "m2", Bucket: "2026-12-11", Requests: 1, Tokens: 5, Quota: 50}, items[1])
 
 	items, err = GetWalletMemberUsageSummary(owner.Id, 0, start, end, WalletPeriodMonth)
@@ -717,7 +718,8 @@ func TestWalletUsageSummaryHidesUsageBeforeBindingWithinTheHour(t *testing.T) {
 	}).Error)
 	require.NoError(t, LOG_DB.Create(&[]Log{
 		{UserId: member.Id, Username: member.Username, Type: LogTypeConsume, ModelName: "m1", Quota: 100, PromptTokens: 7, CompletionTokens: 3, CreatedAt: bindTime.Add(-10 * time.Minute).Unix()},
-		{UserId: member.Id, Username: member.Username, Type: LogTypeConsume, ModelName: "m1", Quota: 40, PromptTokens: 3, CompletionTokens: 1, CreatedAt: bindTime.Add(10 * time.Minute).Unix()},
+		{UserId: member.Id, Username: member.Username, Type: LogTypeConsume, ModelName: "m1", Quota: 40, PromptTokens: 3, CompletionTokens: 1, CreatedAt: bindTime.Add(10 * time.Minute).Unix(),
+			Other: `{"claude":true,"cache_tokens":5,"cache_creation_tokens":2}`},
 	}).Error)
 
 	start := time.Date(2026, 12, 10, 0, 0, 0, 0, walletLocation).Unix()
@@ -728,6 +730,11 @@ func TestWalletUsageSummaryHidesUsageBeforeBindingWithinTheHour(t *testing.T) {
 	assert.EqualValues(t, 40+60, items[0].Quota)
 	assert.EqualValues(t, 1+1, items[0].Requests)
 	assert.EqualValues(t, 4+6, items[0].Tokens)
+	// 绑定当小时那条 Claude 日志：输入含缓存读写 3+5+2=10，输出 1
+	assert.EqualValues(t, 10, items[0].InputTokens)
+	assert.EqualValues(t, 1, items[0].OutputTokens)
+	assert.EqualValues(t, 5, items[0].CacheReadTokens)
+	assert.EqualValues(t, 2, items[0].CacheWriteTokens)
 	assert.Equal(t, member.Username, items[0].Username)
 }
 

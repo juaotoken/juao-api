@@ -35,6 +35,10 @@ const rows = [
     requests: 1,
     tokens: 10,
     quota: 100,
+    input_tokens: 8,
+    output_tokens: 2,
+    cache_read_tokens: 4,
+    cache_write_tokens: 0,
   },
   {
     bucket: '2026-12-02',
@@ -45,6 +49,10 @@ const rows = [
     requests: 2,
     tokens: 20,
     quota: 400,
+    input_tokens: 18,
+    output_tokens: 2,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
   },
   {
     bucket: '2026-12-02',
@@ -55,6 +63,10 @@ const rows = [
     requests: 1,
     tokens: 10,
     quota: 200,
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
   },
 ]
 
@@ -109,6 +121,26 @@ describe('UsageTab', () => {
       'aria-pressed',
       'true'
     )
+  })
+
+  test('shows the token breakdown and cache hit rate instead of a single token total', async () => {
+    renderTab()
+    await screen.findByText('alice')
+    for (const name of [
+      'Input tokens',
+      'Output tokens',
+      'Cache read tokens',
+      'Cache write tokens',
+      'Cache hit rate',
+    ]) {
+      expect(screen.getByRole('columnheader', { name })).toBeInTheDocument()
+    }
+    expect(
+      screen.queryByRole('columnheader', { name: 'Tokens' })
+    ).not.toBeInTheDocument()
+    // bob only has usage recorded before the breakdown existed
+    const bobRow = bodyRows().find((r) => within(r).queryByText('bob'))
+    expect(bobRow && within(bobRow).getAllByText('—')).toHaveLength(5)
   })
 
   test('details keep one row per day, account and model', async () => {

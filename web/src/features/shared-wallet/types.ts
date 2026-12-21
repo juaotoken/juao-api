@@ -56,6 +56,11 @@ export interface WalletUsageItem {
   requests: number
   tokens: number
   quota: number
+  /** Total input including cache reads and writes */
+  input_tokens: number
+  output_tokens: number
+  cache_read_tokens: number
+  cache_write_tokens: number
 }
 
 export interface AdminUserWallet {

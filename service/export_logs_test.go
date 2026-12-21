@@ -72,11 +72,11 @@ func TestWriteLogsCSVStreamsAllBatchesWithRealProgress(t *testing.T) {
 	// Excel 靠 UTF-8 BOM 才能正确识别中文表头。
 	require.True(t, strings.HasPrefix(buf.String(), "\xEF\xBB\xBF"))
 	assert.Equal(t, logExportCSVHeader[1:], records[0][1:])
-	// 列名与顺序是对外 API 文档（第 5 章）承诺的 20 列。
+	// 列名与顺序是对外 API 文档（第 5 章）承诺的前 20 列；新列只追加在末尾。
 	assert.Equal(t, []string{
 		"id", "created_at", "时间", "type", "类型", "username", "token_name", "model_name", "group", "amount_cny",
 		"prompt_tokens", "completion_tokens", "cache_read_tokens", "cache_write_tokens", "use_time", "is_stream",
-		"ip", "request_id", "upstream_request_id", "content",
+		"ip", "request_id", "upstream_request_id", "content", "user_agent",
 	}, logExportCSVHeader)
 	assert.Len(t, records[1], len(logExportCSVHeader))
 	assert.Equal(t, "消费", records[1][4])
@@ -101,12 +101,15 @@ func TestLogExportRowFormatsEachColumn(t *testing.T) {
 		RequestId:         "req",
 		UpstreamRequestId: "up",
 		Content:           "boom",
-		Other:             `{"cache_tokens":7,"cache_write_tokens":5,"admin_info":{"channel_id":9}}`,
+		Other:             `{"cache_tokens":7,"cache_write_tokens":5,"admin_info":{"channel_id":9,"user_agent":"curl/8"}}`,
 	}
 	assert.Equal(t, []string{
 		"42", "1800000000", "2027-01-15 16:00:00", "5", "错误", "u1", "t1", "gpt",
-		"vip", "0.5000", "10", "20", "7", "5", "3", "true", "1.2.3.4", "req", "up", "boom",
+		"vip", "0.5000", "10", "20", "7", "5", "3", "true", "1.2.3.4", "req", "up", "boom", "curl/8",
 	}, logExportRow(log))
+	// 普通用户导出时日志已投影（UA 提到顶层）。
+	log.Other = `{"user_agent":"app/1"}`
+	assert.Equal(t, "app/1", logExportRow(log)[20])
 }
 
 // 缓存读取取 cache_tokens；缓存写入优先取 cache_write_tokens，旧日志只有

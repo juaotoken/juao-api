@@ -43,7 +43,7 @@ export function usageToCsv(
   options: UsageCsvOptions
 ): string {
   const lines = [
-    `date,account,account_type,model,requests,tokens,amount_${csvText(options.currency)},quota`,
+    `date,account,account_type,model,requests,tokens,amount_${csvText(options.currency)},quota,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cache_hit_rate`,
   ]
   for (const item of items) {
     lines.push(
@@ -56,6 +56,13 @@ export function usageToCsv(
         String(item.tokens),
         options.amountOf(item.quota).toFixed(6),
         String(item.quota),
+        String(item.input_tokens),
+        String(item.output_tokens),
+        String(item.cache_read_tokens),
+        String(item.cache_write_tokens),
+        item.input_tokens > 0
+          ? (item.cache_read_tokens / item.input_tokens).toFixed(4)
+          : '',
       ].join(',')
     )
   }

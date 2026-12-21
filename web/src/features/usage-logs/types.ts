@@ -138,7 +138,8 @@ export interface LogOtherData {
     server_ip?: string
     version?: string
     node_name?: string
-    // Client User-Agent captured on consume and error logs (admin only).
+    // Client User-Agent captured on consume and error logs (stored here; lifted
+    // to the top-level user_agent when the log owner reads it).
     user_agent?: string
     // Operator identity for audit logs (type=3, admin only)
     admin_username?: string
@@ -195,6 +196,7 @@ export interface LogOtherData {
   }
   // Login audit fields (type=7); visible to the log owner
   login_method?: string
+  /** Caller User-Agent: login logs, and consume/error logs read by their owner */
   user_agent?: string
   request_path?: string
   request_conversion?: string[]
