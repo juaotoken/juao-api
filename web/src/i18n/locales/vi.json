@@ -7135,6 +7135,13 @@
     "Changed access limit {{group}}": "Đã thay đổi giới hạn truy cập {{group}}",
     "Restored default access limit {{group}}": "Khôi phục mặc định giới hạn truy cập {{group}}",
     "Cleared access limit counters for {{ip}}{{username}}": "Đã gỡ bộ đếm giới hạn cho {{ip}}{{username}}",
-    "Revoked {{revoked}} sessions of user {{username}}": "Đã thu hồi {{revoked}} phiên của người dùng {{username}}"
+    "Revoked {{revoked}} sessions of user {{username}}": "Đã thu hồi {{revoked}} phiên của người dùng {{username}}",
+    "Summary view": "Cách tổng hợp",
+    "No personal limit": "Không giới hạn cá nhân",
+    "Your own allowance; the primary account pays": "Hạn mức của bạn; tài khoản chính thanh toán",
+    "By account": "Theo tài khoản",
+    "By model": "Theo mô hình",
+    "Your usage is paid from the primary account’s shared wallet, which it tops up and manages; its balance is not shown to members. You can keep using the service as long as the shared wallet has funds. If a request fails with “shared wallet balance is insufficient”, contact the primary account. The primary account can see your spending totals, but not your API keys, request content, IPs or logs.": "Mức sử dụng của bạn được trả từ ví chung của tài khoản chính, do tài khoản chính nạp và quản lý; số dư không hiển thị cho thành viên. Bạn vẫn dùng bình thường khi ví chung còn tiền. Nếu yêu cầu báo «số dư ví chung không đủ», hãy liên hệ tài khoản chính. Tài khoản chính xem được tổng chi tiêu của bạn, nhưng không xem được khóa API, nội dung yêu cầu, IP hay nhật ký.",
+    "Spending of you and your members by account, by model, or per day in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Figures are refreshed about every 5 minutes.": "Chi tiêu của bạn và thành viên theo tài khoản, theo mô hình hoặc theo ngày (giờ Bắc Kinh). Không hiển thị khóa API, nội dung yêu cầu, IP và nhật ký của thành viên. Dữ liệu cập nhật khoảng mỗi 5 phút."
   }
 }

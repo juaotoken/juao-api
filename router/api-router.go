@@ -148,10 +148,9 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/aff_transfer", middleware.UserCriticalRateLimit("aff-transfer"), controller.TransferAffQuota)
 				selfRoute.PUT("/setting", controller.UpdateUserSetting)
 
-				// 共享钱包：主账号管理成员额度、查看消费汇总与成员充值
+				// 共享钱包：主账号管理成员额度、查看消费汇总
 				selfRoute.GET("/wallet-members", controller.GetWalletMembers)
 				selfRoute.GET("/wallet-members/usage", middleware.SearchRateLimit(), controller.GetWalletMemberUsage)
-				selfRoute.GET("/wallet-members/credits", controller.GetWalletMemberCredits)
 				selfRoute.PUT("/wallet-members/:member_id", middleware.CriticalRateLimit(), controller.UpdateWalletMemberLimitsSelf)
 
 				// 2FA routes

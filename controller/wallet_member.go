@@ -217,17 +217,3 @@ func GetWalletMemberUsage(c *gin.Context) {
 	}
 	common.ApiSuccess(c, items)
 }
-
-// GetWalletMemberCredits 分页返回主账号名下成员充值进共享钱包的记录。
-func GetWalletMemberCredits(c *gin.Context) {
-	pageInfo := common.GetPageQuery(c)
-	memberId, _ := strconv.Atoi(c.Query("member_id"))
-	items, total, err := model.ListWalletMemberCredits(c.GetInt("id"), memberId, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	pageInfo.SetTotal(int(total))
-	pageInfo.SetItems(items)
-	common.ApiSuccess(c, pageInfo)
-}

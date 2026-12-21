@@ -447,40 +447,6 @@ func TestWalletMemberUsageSummaryScopedToOwnerAndBindTime(t *testing.T) {
 	assert.Empty(t, items, "member filter cannot reach another owner's member")
 }
 
-func TestListWalletMemberCredits(t *testing.T) {
-	truncateTables(t)
-	resetBatchUpdateTestState(t)
-
-	setWalletTestNow(t, time.Date(2026, 12, 10, 12, 0, 0, 0, walletLocation))
-	owner, member := bindTestMember(t, 0, 0, unlimitedWalletLimits())
-	_, foreign := bindTestMember(t, 0, 0, unlimitedWalletLimits())
-	plain := createReserveTestUser(t, 0)
-
-	for _, c := range []struct {
-		userId int
-		quota  int
-		source string
-	}{{member.Id, 500, "epay"}, {foreign.Id, 700, "epay"}, {plain.Id, 900, "epay"}, {member.Id, 300, "redemption"}} {
-		require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
-			return creditTopUpQuota(tx, c.userId, c.quota, nil, c.source)
-		}))
-	}
-
-	items, total, err := ListWalletMemberCredits(owner.Id, 0, 0, 20)
-	require.NoError(t, err)
-	assert.EqualValues(t, 2, total)
-	require.Len(t, items, 2)
-	assert.Equal(t, member.Id, items[0].UserId)
-	assert.Equal(t, member.Username, items[0].Username)
-	assert.ElementsMatch(t, []int{500, 300}, []int{items[0].Quota, items[1].Quota})
-
-	items, total, err = ListWalletMemberCredits(owner.Id, foreign.Id, 0, 20)
-	require.NoError(t, err)
-	assert.Zero(t, total)
-	assert.Empty(t, items)
-	assert.Equal(t, 800, getUserQuotaFromDB(t, owner.Id))
-}
-
 func TestMemberRewardsAndBalanceSpendUseSharedWallet(t *testing.T) {
 	truncateTables(t)
 	resetBatchUpdateTestState(t)

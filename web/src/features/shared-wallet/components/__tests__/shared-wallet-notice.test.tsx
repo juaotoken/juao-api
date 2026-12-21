@@ -56,6 +56,14 @@ describe('SharedWalletNotice', () => {
     expect(screen.getByText(/^Today:/)).toBeInTheDocument()
   })
 
+  test('member is told the wallet balance is hidden, and sees own usage', () => {
+    render(<SharedWalletNotice sharedWallet={member} />)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'its balance is not shown to members'
+    )
+    expect(screen.getByText(/^Total used:/)).toBeInTheDocument()
+  })
+
   test('member without a period limit sees no period line', () => {
     render(
       <SharedWalletNotice

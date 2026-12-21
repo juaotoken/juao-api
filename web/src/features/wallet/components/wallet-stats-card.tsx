@@ -23,6 +23,7 @@ import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatQuota } from '@/lib/format'
 
+import { balanceStat } from '../../shared-wallet/lib/display'
 import type { UserWalletData } from '../types'
 
 interface WalletStatsCardProps {
@@ -54,9 +55,7 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
     tone: IconBadgeTone
   }[] = [
     {
-      label: t('Current Balance'),
-      value: formatQuota(props.user?.quota ?? 0),
-      description: t('Remaining quota'),
+      ...balanceStat(props.user),
       icon: WalletCards,
       tone: 'success',
     },

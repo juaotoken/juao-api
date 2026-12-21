@@ -46,7 +46,7 @@ export function SharedWalletNotice(props: SharedWalletNoticeProps) {
       <AlertDescription className='space-y-1'>
         <p>
           {t(
-            'The balance shown is the shared wallet balance and your usage is charged to it. Top-ups, redemption codes and plan purchases are handled by the primary account; contact it when the balance runs low. The primary account can see your consumption summary, but not your API keys, request content, IPs or logs.'
+            'Your usage is paid from the primary account’s shared wallet, which it tops up and manages; its balance is not shown to members. You can keep using the service as long as the shared wallet has funds. If a request fails with “shared wallet balance is insufficient”, contact the primary account. The primary account can see your spending totals, but not your API keys, request content, IPs or logs.'
           )}
         </p>
         <p>

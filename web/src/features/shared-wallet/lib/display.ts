@@ -38,3 +38,50 @@ export function periodLabel(member: Pick<WalletMember, 'period_type'>): string {
 export function formatRemaining(remaining: number): string {
   return remaining < 0 ? t('Unlimited') : formatQuota(remaining)
 }
+
+/**
+ * A member's own remaining allowance: the smaller of the total and period
+ * remainders, or null when neither is limited. Members never see the shared
+ * wallet balance itself.
+ */
+export function memberRemaining(
+  member: Pick<WalletMember, 'total_remaining' | 'period_remaining'>
+): number | null {
+  const limited = [member.total_remaining, member.period_remaining].filter(
+    (value) => value >= 0
+  )
+  return limited.length > 0 ? Math.min(...limited) : null
+}
+
+interface BalanceHolder {
+  quota?: number
+  shared_wallet?: Pick<
+    WalletMember,
+    'total_remaining' | 'period_remaining'
+  > | null
+}
+
+/**
+ * Label, value and hint for the "balance" stat. Shared-wallet members see
+ * their own remaining allowance (or "Unlimited"); everyone else sees their
+ * wallet balance.
+ */
+export function balanceStat(user: BalanceHolder | null | undefined): {
+  label: string
+  value: string
+  description: string
+} {
+  if (user?.shared_wallet) {
+    const remaining = memberRemaining(user.shared_wallet)
+    return {
+      label: t('Remaining quota'),
+      value: remaining === null ? t('Unlimited') : formatQuota(remaining),
+      description: t('Your own allowance; the primary account pays'),
+    }
+  }
+  return {
+    label: t('Current Balance'),
+    value: formatQuota(user?.quota ?? 0),
+    description: t('Remaining quota'),
+  }
+}

@@ -2289,6 +2289,29 @@ func TestBillingSessionRejectsExhaustedMemberWithZeroEstimate(t *testing.T) {
 	assert.Equal(t, kittypes.ErrorCodeInsufficientUserQuota, apiErr.GetErrorCode())
 }
 
+// 主账号余额不足时，成员看到的报错不带共享钱包余额，只提示联系主账号。
+func TestBillingSessionHidesSharedBalanceFromMember(t *testing.T) {
+	truncate(t)
+	const ownerID, memberID = 871, 872
+	seedSharedWallet(t, ownerID, memberID, 50, model.WalletMemberLimits{TotalLimit: -1, PeriodType: model.WalletPeriodNone, PeriodLimit: -1})
+
+	for _, estimate := range []int{300, 0} {
+		if estimate == 0 {
+			require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", ownerID).Update("quota", 0).Error)
+		}
+		_, apiErr := NewBillingSession(newSharedWalletContext(), &relaycommon.RelayInfo{UserId: memberID, IsPlayground: true, TokenUnlimited: true}, estimate)
+		require.NotNil(t, apiErr)
+		assert.Equal(t, kittypes.ErrorCodeInsufficientUserQuota, apiErr.GetErrorCode())
+		assert.Contains(t, apiErr.Error(), "共享钱包余额不足，请联系主账号")
+		assert.NotContains(t, apiErr.Error(), "剩余额度")
+	}
+
+	// 主账号自己仍看到具体余额
+	_, apiErr := NewBillingSession(newSharedWalletContext(), &relaycommon.RelayInfo{UserId: ownerID, IsPlayground: true, TokenUnlimited: true}, 300)
+	require.NotNil(t, apiErr)
+	assert.Contains(t, apiErr.Error(), "剩余额度")
+}
+
 func TestMidjourneyRefundAfterUnbindGoesToOriginalPayer(t *testing.T) {
 	truncate(t)
 	ctx := context.Background()

@@ -43,14 +43,12 @@ function wrapper(props: { children: ReactNode }) {
 
 describe('useWalletMembershipSync', () => {
   test('an account bound as a primary account after login gets its member count without re-login', async () => {
-    useAuthStore
-      .getState()
-      .auth.setUser({
-        id: 5,
-        username: 'owner',
-        role: 1,
-        wallet_member_count: 0,
-      })
+    useAuthStore.getState().auth.setUser({
+      id: 5,
+      username: 'owner',
+      role: 1,
+      wallet_member_count: 0,
+    })
     vi.spyOn(api, 'get').mockResolvedValue({
       data: {
         success: true,
@@ -74,14 +72,12 @@ describe('useWalletMembershipSync', () => {
   })
 
   test('a response for another user does not overwrite the signed-in user', async () => {
-    useAuthStore
-      .getState()
-      .auth.setUser({
-        id: 5,
-        username: 'owner',
-        role: 1,
-        wallet_member_count: 0,
-      })
+    useAuthStore.getState().auth.setUser({
+      id: 5,
+      username: 'owner',
+      role: 1,
+      wallet_member_count: 0,
+    })
     const get = vi.spyOn(api, 'get').mockResolvedValue({
       data: {
         success: true,

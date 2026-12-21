@@ -469,6 +469,10 @@ func postConsumeQuotaWithResult(relayInfo *relaycommon.RelayInfo, quota int, pre
 }
 
 func checkAndSendQuotaNotify(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQuota int) {
+	// 共享钱包成员的 UserQuota 是主账号钱包余额，不能提醒给成员。
+	if relayInfo.WalletUserId > 0 && relayInfo.WalletUserId != relayInfo.UserId {
+		return
+	}
 	gopool.Go(func() {
 		userSetting := relayInfo.UserSetting
 		threshold := common.QuotaRemindThreshold

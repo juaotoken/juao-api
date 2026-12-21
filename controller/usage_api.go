@@ -507,15 +507,32 @@ func DownloadUsageExport(c *gin.Context) {
 // shows what the customer can actually spend. A shared-wallet member gets the
 // smaller of the shared balance and its own remaining limits.
 func GetUsageBalance(c *gin.Context) {
-	quota, err := model.WalletAvailableQuota(c.GetInt("id"))
+	balance, err := model.WalletBalanceOf(c.GetInt("id"))
 	if err != nil {
 		common.SysError("usage API balance query failed: " + err.Error())
 		usageAPIFail(c, http.StatusInternalServerError, "查询余额失败")
 		return
 	}
+	if !balance.Member {
+		usageAPISucceed(c, http.StatusOK, gin.H{
+			"object":     "balance",
+			"quota":      balance.Quota,
+			"amount_cny": usageAmountCNY(balance.Quota),
+		})
+		return
+	}
+	// 共享钱包成员看不到主账号钱包余额：只给自己的剩余额度与已用金额。
+	var amount any
+	if !balance.Unlimited {
+		amount = usageAmountCNY(balance.Quota)
+	}
 	usageAPISucceed(c, http.StatusOK, gin.H{
-		"object":     "balance",
-		"quota":      quota,
-		"amount_cny": usageAmountCNY(int64(quota)),
+		"object":        "balance",
+		"shared_wallet": true,
+		"unlimited":     balance.Unlimited,
+		"quota":         balance.Quota,
+		"amount_cny":    amount,
+		"used_quota":    balance.Used,
+		"used_cny":      usageAmountCNY(balance.Used),
 	})
 }

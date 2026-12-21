@@ -28,6 +28,7 @@ import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
 import { formatCompactNumber, formatQuota } from '@/lib/format'
 import { getRoleLabel } from '@/lib/roles'
 
+import { balanceStat } from '../../shared-wallet/lib/display'
 import { getDisplayName } from '../lib'
 import type { UserProfile } from '../types'
 
@@ -92,9 +93,7 @@ export function ProfileHeader({ profile, loading }: ProfileHeaderProps) {
     tone: IconBadgeTone
   }[] = [
     {
-      label: t('Current Balance'),
-      value: formatQuota(profile.quota),
-      description: t('Remaining quota'),
+      ...balanceStat(profile),
       icon: WalletCards,
       tone: 'success',
     },

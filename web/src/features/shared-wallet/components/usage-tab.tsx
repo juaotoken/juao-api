@@ -37,6 +37,7 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import { getWalletMemberUsage } from '../api'
 import { usageToCsv } from '../lib/csv'
 import { beijingDate, beijingDayRange, type DayRangeError } from '../lib/range'
+import { summarizeUsage, type UsageView } from '../lib/summary'
 import type { WalletUsageItem } from '../types'
 
 type Granularity = 'day' | 'month'
@@ -70,6 +71,7 @@ export function UsageTab() {
   )
   const [endDate, setEndDate] = useState(() => beijingDate(new Date()))
   const [granularity, setGranularity] = useState<Granularity>('day')
+  const [view, setView] = useState<UsageView>('member')
 
   const range = useMemo(
     () => beijingDayRange(startDate, endDate),
@@ -87,18 +89,35 @@ export function UsageTab() {
         await getWalletMemberUsage({ start, end, granularity })
       ).data,
   })
-  const items = rangeError === null ? (query.data ?? []) : []
+  const items = useMemo(() => {
+    const rows = rangeError === null ? (query.data ?? []) : []
+    return view === 'detail' ? rows : summarizeUsage(rows, view)
+  }, [query.data, rangeError, view])
   const totalQuota = items.reduce((sum, item) => sum + item.quota, 0)
 
+  const bucketColumn: StaticDataTableColumn<WalletUsageItem> = {
+    id: 'bucket',
+    header: t('Date'),
+    cell: (i) => i.bucket,
+  }
+  const memberColumn: StaticDataTableColumn<WalletUsageItem> = {
+    id: 'member',
+    header: t('Account'),
+    cell: (i) =>
+      i.is_owner ? `${i.username} (${t('Primary account')})` : i.username,
+  }
+  const modelColumn: StaticDataTableColumn<WalletUsageItem> = {
+    id: 'model',
+    header: t('Model'),
+    cell: (i) => i.model_name,
+  }
+  const keyColumns = {
+    member: [memberColumn],
+    model: [modelColumn],
+    detail: [bucketColumn, memberColumn, modelColumn],
+  }[view]
   const columns: StaticDataTableColumn<WalletUsageItem>[] = [
-    { id: 'bucket', header: t('Date'), cell: (i) => i.bucket },
-    {
-      id: 'member',
-      header: t('Account'),
-      cell: (i) =>
-        i.is_owner ? `${i.username} (${t('Primary account')})` : i.username,
-    },
-    { id: 'model', header: t('Model'), cell: (i) => i.model_name },
+    ...keyColumns,
     {
       id: 'requests',
       header: t('Requests'),
@@ -110,6 +129,12 @@ export function UsageTab() {
       cell: (i) => formatNumber(i.tokens, locale),
     },
     { id: 'quota', header: t('Amount'), cell: (i) => formatQuota(i.quota) },
+    {
+      id: 'share',
+      header: t('Share'),
+      cell: (i) =>
+        totalQuota > 0 ? `${((i.quota / totalQuota) * 100).toFixed(1)}%` : '-',
+    },
   ]
 
   const renderResult = () => {
@@ -126,7 +151,7 @@ export function UsageTab() {
       <StaticDataTable
         columns={columns}
         data={items}
-        getRowKey={(i) => `${i.bucket}-${i.user_id}-${i.model_name}`}
+        getRowKey={(i) => `${view}-${i.bucket}-${i.user_id}-${i.model_name}`}
         empty={!query.isLoading && items.length === 0}
         emptyContent={query.isLoading ? t('Loading...') : t('No data')}
       />
@@ -162,26 +187,47 @@ export function UsageTab() {
             onChange={(event) => setEndDate(event.target.value)}
           />
         </div>
-        <div className='flex gap-1' role='group' aria-label={t('Group by')}>
-          {(['day', 'month'] as const).map((value) => (
+        <div className='flex gap-1' role='group' aria-label={t('Summary view')}>
+          {(
+            [
+              ['member', t('By account')],
+              ['model', t('By model')],
+              ['detail', t('Details')],
+            ] as const
+          ).map(([value, label]) => (
             <Button
               key={value}
               size='sm'
-              variant={granularity === value ? 'default' : 'outline'}
-              aria-pressed={granularity === value}
-              onClick={() => setGranularity(value)}
+              variant={view === value ? 'default' : 'outline'}
+              aria-pressed={view === value}
+              onClick={() => setView(value)}
             >
-              {value === 'day' ? t('By day') : t('By month')}
+              {label}
             </Button>
           ))}
         </div>
+        {view === 'detail' && (
+          <div className='flex gap-1' role='group' aria-label={t('Group by')}>
+            {(['day', 'month'] as const).map((value) => (
+              <Button
+                key={value}
+                size='sm'
+                variant={granularity === value ? 'default' : 'outline'}
+                aria-pressed={granularity === value}
+                onClick={() => setGranularity(value)}
+              >
+                {value === 'day' ? t('By day') : t('By month')}
+              </Button>
+            ))}
+          </div>
+        )}
         <Button
           size='sm'
           variant='outline'
           disabled={items.length === 0}
           onClick={() =>
             downloadCsv(
-              `member-usage-${startDate}-${endDate}.csv`,
+              `member-usage-${view}-${startDate}-${endDate}.csv`,
               usageToCsv(items, {
                 currency: getCurrencyLabel(),
                 amountOf: quotaUnitsToDollars,
@@ -203,7 +249,7 @@ export function UsageTab() {
       )}
       <p className='text-muted-foreground text-xs'>
         {t(
-          'Totals per account (you and your members), model and date in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Data may lag by a few minutes.'
+          'Spending of you and your members by account, by model, or per day in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Figures are refreshed about every 5 minutes.'
         )}
         {items.length > 0 && ` ${t('Total')}: ${formatQuota(totalQuota)}`}
       </p>

@@ -7135,6 +7135,13 @@
     "Changed access limit {{group}}": "Изменено ограничение доступа {{group}}",
     "Restored default access limit {{group}}": "Ограничение доступа {{group}} сброшено по умолчанию",
     "Cleared access limit counters for {{ip}}{{username}}": "Сброшены счётчики ограничений для {{ip}}{{username}}",
-    "Revoked {{revoked}} sessions of user {{username}}": "Отозвано {{revoked}} сеансов пользователя {{username}}"
+    "Revoked {{revoked}} sessions of user {{username}}": "Отозвано {{revoked}} сеансов пользователя {{username}}",
+    "Summary view": "Вид сводки",
+    "No personal limit": "Без личного лимита",
+    "Your own allowance; the primary account pays": "Ваш личный лимит; оплачивает основной аккаунт",
+    "By account": "По аккаунтам",
+    "By model": "По моделям",
+    "Your usage is paid from the primary account’s shared wallet, which it tops up and manages; its balance is not shown to members. You can keep using the service as long as the shared wallet has funds. If a request fails with “shared wallet balance is insufficient”, contact the primary account. The primary account can see your spending totals, but not your API keys, request content, IPs or logs.": "Ваше использование оплачивается из общего кошелька основного аккаунта, который его пополняет и управляет им; его баланс участникам не показывается. Пока в общем кошельке есть средства, сервисом можно пользоваться. Если запрос завершается ошибкой «недостаточно средств в общем кошельке», обратитесь к основному аккаунту. Основной аккаунт видит итоги ваших расходов, но не ваши API-ключи, содержимое запросов, IP и журналы.",
+    "Spending of you and your members by account, by model, or per day in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Figures are refreshed about every 5 minutes.": "Расходы ваши и участников по аккаунтам, по моделям или по дням (пекинское время). API-ключи, содержимое запросов, IP и журналы участников не показываются. Данные обновляются примерно каждые 5 минут."
   }
 }

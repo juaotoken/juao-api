@@ -57,6 +57,16 @@ export interface AuthUser {
   permissions?: UserPermissions
   /** Number of shared-wallet members paid by this account (primary account) */
   wallet_member_count?: number
+  /**
+   * Set when this account spends from a primary account's shared wallet.
+   * `quota` is then the member's own remaining allowance, never the wallet
+   * balance; -1 means unlimited.
+   */
+  shared_wallet?: {
+    total_used: number
+    total_remaining: number
+    period_remaining: number
+  } | null
   /** Company represented by this paid primary account */
   company_name?: string
 }

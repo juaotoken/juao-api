@@ -773,25 +773,44 @@ func SetWalletCompanyName(userId int, name string) error {
 	return nil
 }
 
-// WalletAvailableQuota 返回 userId 实际还能花的额度：普通账号与主账号是自己的钱包余额；
-// 共享钱包成员是共享余额与自身剩余额度（累计、本期）中的最小值。
-func WalletAvailableQuota(userId int) (int, error) {
+// PersonalRemaining 返回成员自己还能用的额度：累计与本期剩余中的较小值。
+// 两者都不限时 limited 为 false。成员不能看到主账号钱包余额，所以这里不涉及共享余额。
+func (v WalletMemberView) PersonalRemaining() (remaining int64, limited bool) {
+	remaining = -1
+	for _, r := range []int64{v.TotalRemaining, v.PeriodRemaining} {
+		if r < 0 {
+			continue
+		}
+		if remaining < 0 || r < remaining {
+			remaining = r
+		}
+	}
+	return remaining, remaining >= 0
+}
+
+// WalletBalance 是对外展示的余额。普通账号与主账号是自己的钱包余额；
+// 共享钱包成员只有个人剩余额度（Unlimited 时无）与通过共享钱包已用的金额。
+type WalletBalance struct {
+	Quota     int64
+	Member    bool
+	Unlimited bool
+	Used      int64
+}
+
+// WalletBalanceOf 返回 userId 可对外展示的余额，见 WalletBalance。
+func WalletBalanceOf(userId int) (WalletBalance, error) {
+	if WalletUserId(userId) != userId {
+		member, err := GetWalletMember(userId)
+		if err != nil {
+			return WalletBalance{}, err
+		}
+		if member != nil {
+			remaining, limited := member.PersonalRemaining()
+			return WalletBalance{Quota: remaining, Member: true, Unlimited: !limited, Used: member.TotalUsed}, nil
+		}
+	}
 	quota, err := GetUserQuota(userId, false)
-	if err != nil || WalletUserId(userId) == userId {
-		return quota, err
-	}
-	member, err := GetWalletMember(userId)
-	if err != nil || member == nil {
-		return quota, err
-	}
-	available := int64(quota)
-	if member.TotalRemaining >= 0 {
-		available = min(available, member.TotalRemaining)
-	}
-	if member.PeriodRemaining >= 0 {
-		available = min(available, member.PeriodRemaining)
-	}
-	return int(available), nil
+	return WalletBalance{Quota: int64(quota)}, err
 }
 
 // CountWalletMembers 返回主账号名下的成员数。
@@ -939,41 +958,6 @@ func GetWalletMemberUsageSummary(ownerId int, memberId int, start int64, end int
 		return 0
 	})
 	return items, nil
-}
-
-// WalletCreditItem 是主账号可见的成员充值记录。
-type WalletCreditItem struct {
-	WalletCredit
-	Username string `json:"username"`
-}
-
-// ListWalletMemberCredits 分页列出主账号名下成员充值进共享钱包的记录。
-func ListWalletMemberCredits(ownerId int, memberId int, offset int, limit int) ([]WalletCreditItem, int64, error) {
-	query := DB.Model(&WalletCredit{}).Where("owner_id = ?", ownerId)
-	if memberId > 0 {
-		query = query.Where("user_id = ?", memberId)
-	}
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-	var credits []WalletCredit
-	if err := query.Order("id DESC").Offset(offset).Limit(limit).Find(&credits).Error; err != nil {
-		return nil, 0, err
-	}
-	ids := make([]int, 0, len(credits))
-	for _, c := range credits {
-		ids = append(ids, c.UserId)
-	}
-	usernames, err := walletUsernames(ids)
-	if err != nil {
-		return nil, 0, err
-	}
-	items := make([]WalletCreditItem, 0, len(credits))
-	for _, c := range credits {
-		items = append(items, WalletCreditItem{WalletCredit: c, Username: usernames[c.UserId]})
-	}
-	return items, total, nil
 }
 
 // walletUsernames 一次查出一批用户的用户名（含已软删除的用户）。

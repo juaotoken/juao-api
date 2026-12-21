@@ -263,7 +263,7 @@ export interface AffiliateTransferRequest {
  * User wallet data
  */
 export interface UserWalletData {
-  /** Shared wallet membership (balance above is the primary account wallet) */
+  /** Shared wallet membership; quota is then the member's own remaining allowance */
   shared_wallet?: WalletMember | null
   /** User ID */
   id: number

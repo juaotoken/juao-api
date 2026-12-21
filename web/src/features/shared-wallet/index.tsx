@@ -24,14 +24,13 @@ import { SectionPageLayout } from '@/components/layout'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { CreditsTab } from './components/credits-tab'
 import { MembersTab } from './components/members-tab'
 import { UsageTab } from './components/usage-tab'
 import { useWalletMembershipSync } from './hooks/use-wallet-membership-sync'
 
-type WalletMembersTab = 'members' | 'usage' | 'credits'
+type WalletMembersTab = 'members' | 'usage'
 
-/** Paid primary account page: member limits, consumption summary, member top-ups. */
+/** Paid primary account page: member limits and the consumption summary. */
 export function WalletMembers() {
   const { t } = useTranslation()
   const [tab, setTab] = useState<WalletMembersTab>('members')
@@ -68,12 +67,10 @@ export function WalletMembers() {
                 <TabsTrigger value='usage'>
                   {t('Consumption summary')}
                 </TabsTrigger>
-                <TabsTrigger value='credits'>{t('Member top-ups')}</TabsTrigger>
               </TabsList>
             </Tabs>
             {tab === 'members' && <MembersTab />}
             {tab === 'usage' && <UsageTab />}
-            {tab === 'credits' && <CreditsTab />}
           </div>
         )}
       </SectionPageLayout.Content>

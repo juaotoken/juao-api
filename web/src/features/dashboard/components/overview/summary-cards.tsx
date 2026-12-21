@@ -35,6 +35,10 @@ import { computeTimeRange } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
+import {
+  balanceStat,
+  memberRemaining,
+} from '../../../shared-wallet/lib/display'
 import { StatCard } from '../ui/stat-card'
 
 const SUMMARY_SPARKLINE_BUCKETS = 12
@@ -146,6 +150,11 @@ export function SummaryCards() {
   const remainQuota = Number(user?.quota ?? 0)
   const usedQuota = Number(user?.used_quota ?? 0)
   const requestCount = Number(user?.request_count ?? 0)
+  // Shared-wallet members see their own allowance, never the wallet balance;
+  // without a personal limit their spending is only bounded by the primary account.
+  const balance = balanceStat(user)
+  const memberUnlimited =
+    !!user?.shared_wallet && memberRemaining(user.shared_wallet) === null
 
   const usageTrendQuery = useQuery({
     queryKey: [
@@ -209,13 +218,19 @@ export function SummaryCards() {
     [usageTrendQuery.data?.data]
   )
 
-  const healthLevel = getHealthLevel(remainQuota, recentUsage)
+  const healthLevel = memberUnlimited
+    ? 'healthy'
+    : getHealthLevel(remainQuota, recentUsage)
   const healthCfg = HEALTH_CONFIG[healthLevel]
-  const runwayDays = getRunwayDays(remainQuota, recentUsage)
+  const runwayDays = memberUnlimited
+    ? null
+    : getRunwayDays(remainQuota, recentUsage)
 
   const todayUsageDisplay = formatQuota(recentUsage)
   let runwayDisplay: string
-  if (runwayDays !== null) {
+  if (memberUnlimited) {
+    runwayDisplay = t('No personal limit')
+  } else if (runwayDays !== null) {
     if (runwayDays < 1) {
       runwayDisplay = t('Less than 1 day left')
     } else if (runwayDays > 999) {
@@ -292,7 +307,7 @@ export function SummaryCards() {
           <div className='flex flex-col gap-2 sm:gap-3'>
             <div className='flex items-center justify-between'>
               <span className='text-muted-foreground text-xs font-medium'>
-                {t('Credit remaining')}
+                {user?.shared_wallet ? balance.label : t('Credit remaining')}
               </span>
               <span className='flex items-center gap-1.5'>
                 <span
@@ -306,7 +321,7 @@ export function SummaryCards() {
             </div>
 
             <div className='font-mono text-xl font-semibold tracking-tight sm:text-2xl'>
-              {formatQuota(remainQuota)}
+              {user?.shared_wallet ? balance.value : formatQuota(remainQuota)}
             </div>
 
             <div className='grid grid-cols-2 gap-2'>

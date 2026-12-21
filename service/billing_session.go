@@ -235,6 +235,10 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 			return types.NewErrorWithStatusCode(errors.New("共享钱包关系已变更，请稍后重试"), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
 				types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 		}
+		if errors.Is(err, ErrInsufficientWalletQuota) && s.relayInfo.WalletUserId > 0 && s.relayInfo.WalletUserId != s.relayInfo.UserId {
+			return types.NewErrorWithStatusCode(ErrSharedWalletInsufficient, types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
+				types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+		}
 		if errors.Is(err, ErrInsufficientWalletQuota) {
 			userQuota, quotaErr := model.GetUserQuota(s.relayInfo.UserId, false)
 			if quotaErr != nil {
@@ -268,7 +272,10 @@ func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) e
 			// overrides. Reserve atomically instead of admitting wallet debt.
 			if err := funding.PreConsume(delta); err != nil {
 				var limitErr *model.WalletLimitError
-				if errors.Is(err, ErrInsufficientWalletQuota) || errors.As(err, &limitErr) {
+				if errors.Is(err, ErrInsufficientWalletQuota) && s.relayInfo.WalletUserId > 0 && s.relayInfo.WalletUserId != s.relayInfo.UserId {
+					err = ErrSharedWalletInsufficient
+				}
+				if errors.Is(err, ErrInsufficientWalletQuota) || errors.Is(err, ErrSharedWalletInsufficient) || errors.As(err, &limitErr) {
 					return types.NewErrorWithStatusCode(err, types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 				}
 				return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
@@ -405,15 +412,17 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 		if err != nil {
 			return nil, types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
 		}
-		if userQuota <= 0 {
-			return nil, types.NewErrorWithStatusCode(
-				fmt.Errorf("用户额度不足, 剩余额度: %s", logger.FormatQuota(userQuota)),
-				types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
-				types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
-		}
-		if userQuota-preConsumedQuota < 0 {
-			return nil, types.NewErrorWithStatusCode(
-				fmt.Errorf("预扣费额度失败, 用户剩余额度: %s, 需要预扣费额度: %s", logger.FormatQuota(userQuota), logger.FormatQuota(preConsumedQuota)),
+		sharedMember := charge.PayerId != relayInfo.UserId
+		if userQuota <= 0 || userQuota-preConsumedQuota < 0 {
+			message := fmt.Errorf("预扣费额度失败, 用户剩余额度: %s, 需要预扣费额度: %s", logger.FormatQuota(userQuota), logger.FormatQuota(preConsumedQuota))
+			if userQuota <= 0 {
+				message = fmt.Errorf("用户额度不足, 剩余额度: %s", logger.FormatQuota(userQuota))
+			}
+			if sharedMember {
+				// 成员看不到主账号钱包余额。
+				message = ErrSharedWalletInsufficient
+			}
+			return nil, types.NewErrorWithStatusCode(message,
 				types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
 				types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 		}

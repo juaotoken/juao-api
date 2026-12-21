@@ -53,6 +53,12 @@ export interface UserProfile {
   quota: number
   /** Total used quota */
   used_quota: number
+  /** Present for shared-wallet members; see AuthUser.shared_wallet */
+  shared_wallet?: {
+    total_used: number
+    total_remaining: number
+    period_remaining: number
+  } | null
   /** Total request count */
   request_count: number
   /** Account status (1=启用, 2=禁用, 3=待审核, 4=已删除) */

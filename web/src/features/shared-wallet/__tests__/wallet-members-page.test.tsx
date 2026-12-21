@@ -75,5 +75,16 @@ describe('Member quotas page', () => {
     expect(
       await screen.findByRole('tab', { name: 'Members' })
     ).toBeInTheDocument()
+    expect(
+      screen.getByRole('tab', { name: 'Consumption summary' })
+    ).toBeInTheDocument()
+  })
+
+  test('members cannot top up, so there is no member top-up tab', async () => {
+    renderPage(2)
+    await screen.findByRole('tab', { name: 'Members' })
+    expect(
+      screen.queryByRole('tab', { name: 'Member top-ups' })
+    ).not.toBeInTheDocument()
   })
 })

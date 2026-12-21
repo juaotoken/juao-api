@@ -7135,6 +7135,13 @@
     "Changed access limit {{group}}": "Limite d'accès {{group}} modifiée",
     "Restored default access limit {{group}}": "Limite d'accès {{group}} rétablie par défaut",
     "Cleared access limit counters for {{ip}}{{username}}": "Compteurs de limite effacés pour {{ip}}{{username}}",
-    "Revoked {{revoked}} sessions of user {{username}}": "{{revoked}} sessions de l'utilisateur {{username}} révoquées"
+    "Revoked {{revoked}} sessions of user {{username}}": "{{revoked}} sessions de l'utilisateur {{username}} révoquées",
+    "Summary view": "Vue du récapitulatif",
+    "No personal limit": "Pas de limite personnelle",
+    "Your own allowance; the primary account pays": "Votre allocation personnelle ; le compte principal paie",
+    "By account": "Par compte",
+    "By model": "Par modèle",
+    "Your usage is paid from the primary account’s shared wallet, which it tops up and manages; its balance is not shown to members. You can keep using the service as long as the shared wallet has funds. If a request fails with “shared wallet balance is insufficient”, contact the primary account. The primary account can see your spending totals, but not your API keys, request content, IPs or logs.": "Votre utilisation est payée par le portefeuille partagé du compte principal, qui le recharge et le gère ; son solde n’est pas affiché aux membres. Vous pouvez continuer à utiliser le service tant que le portefeuille partagé est approvisionné. Si une requête échoue avec « solde du portefeuille partagé insuffisant », contactez le compte principal. Le compte principal voit vos totaux de dépenses, mais pas vos clés API, le contenu des requêtes, vos IP ni vos journaux.",
+    "Spending of you and your members by account, by model, or per day in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Figures are refreshed about every 5 minutes.": "Dépenses de vous et de vos membres par compte, par modèle ou par jour (heure de Pékin). Les clés API, contenus des requêtes, IP et journaux des membres ne sont pas affichés. Données actualisées environ toutes les 5 minutes."
   }
 }

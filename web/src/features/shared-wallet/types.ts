@@ -58,16 +58,6 @@ export interface WalletUsageItem {
   quota: number
 }
 
-export interface WalletCreditItem {
-  id: number
-  owner_id: number
-  user_id: number
-  username: string
-  quota: number
-  source: string
-  created_at: number
-}
-
 export interface AdminUserWallet {
   member: WalletMember | null
   member_count: number
@@ -78,11 +68,4 @@ export interface ApiResponse<T> {
   success: boolean
   message?: string
   data: T
-}
-
-export interface PageData<T> {
-  items: T[]
-  total: number
-  page: number
-  page_size: number
 }

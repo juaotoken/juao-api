@@ -21,8 +21,6 @@ import { api } from '@/lib/api'
 import type {
   AdminUserWallet,
   ApiResponse,
-  PageData,
-  WalletCreditItem,
   WalletMember,
   WalletMemberLimits,
   WalletUsageItem,
@@ -59,18 +57,6 @@ export async function getWalletMemberUsage(params: {
   })
   return res.data
 }
-
-export async function getWalletMemberCredits(params: {
-  page: number
-  pageSize: number
-}): Promise<ApiResponse<PageData<WalletCreditItem>>> {
-  const res = await api.get('/api/user/wallet-members/credits', {
-    params: { p: params.page, page_size: params.pageSize },
-  })
-  return res.data
-}
-
-// ---- Administrator ----
 
 export async function getAdminUserWallet(
   userId: number

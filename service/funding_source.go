@@ -32,6 +32,9 @@ type FundingSource interface {
 // 使 wallet_first 等计费偏好可以回退到订阅。
 var ErrInsufficientWalletQuota = errors.New("wallet quota insufficient")
 
+// ErrSharedWalletInsufficient 是共享钱包成员看到的余额不足提示，不含主账号钱包余额。
+var ErrSharedWalletInsufficient = errors.New("共享钱包余额不足，请联系主账号")
+
 // WalletFunding 的预扣、结算、退款都按创建时的同一份钱包快照执行：
 // 请求进行中解绑或跨天/跨月，钱仍退回原付款钱包，成员用量记回原周期。
 type WalletFunding struct {

@@ -498,15 +498,17 @@ func buildSelfUserData(user *model.User) map[string]any {
 	userSetting := user.GetSetting()
 	permissions := calculateUserPermissions(user.Role)
 	permissions["admin_permissions"] = authz.Capabilities(user.Id, user.Role)
-	// 共享钱包成员显示主账号钱包余额与自己的额度；主账号显示成员数以展示「成员额度」菜单。
+	// 共享钱包成员看不到主账号钱包余额：quota 为自己的剩余额度（不限时为 0，
+	// 前端据 shared_wallet 显示「不限」）；主账号显示成员数以展示「成员额度」菜单。
 	quota := user.Quota
 	var sharedWallet *model.WalletMemberView
 	if user.WalletUserId > 0 {
-		if walletQuota, err := model.GetUserQuota(user.Id, false); err == nil {
-			quota = walletQuota
-		}
-		if member, err := model.GetWalletMember(user.Id); err == nil {
+		quota = 0
+		if member, err := model.GetWalletMember(user.Id); err == nil && member != nil {
 			sharedWallet = member
+			if remaining, limited := member.PersonalRemaining(); limited {
+				quota = int(remaining)
+			}
 		}
 	}
 	memberCount, _ := model.CountWalletMembers(user.Id)
