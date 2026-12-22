@@ -64,10 +64,33 @@ describe('member usage CSV export', () => {
 
   test('rows without input leave the hit rate empty', () => {
     const line = usageToCsv(
-      [{ ...item, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 }],
+      [
+        {
+          ...item,
+          input_tokens: 0,
+          output_tokens: 120,
+          cache_read_tokens: 0,
+        },
+      ],
       options
     ).split('\n')[1]
-    expect(line.endsWith(',0,0,0,5,')).toBe(true)
+    expect(line.endsWith(',0,120,0,5,')).toBe(true)
+  })
+
+  test('usage recorded before the token breakdown existed stays blank instead of 0', () => {
+    const line = usageToCsv(
+      [
+        {
+          ...item,
+          input_tokens: 0,
+          output_tokens: 0,
+          cache_read_tokens: 0,
+          cache_write_tokens: 0,
+        },
+      ],
+      options
+    ).split('\n')[1]
+    expect(line.split(',').slice(8)).toEqual(['', '', '', '', ''])
   })
 
   test.each(['=1+1', '+cmd', '-2', '@SUM(A1)', '\tx', '\rx'])(

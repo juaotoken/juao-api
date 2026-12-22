@@ -145,6 +145,14 @@ describe('wallet page purchase section', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('acme-owner')
     expect(screen.queryByText('Add Funds')).not.toBeInTheDocument()
+    expect(screen.queryByText('Referral Program')).not.toBeInTheDocument()
+  })
+
+  test('a regular account keeps the referral program', async () => {
+    selfResponse = Promise.resolve({ data: { success: true, data: baseUser } })
+    await renderWallet()
+
+    expect(await screen.findByText('Referral Program')).toBeInTheDocument()
   })
 
   test('the add-funds card waits for the user to load', async () => {

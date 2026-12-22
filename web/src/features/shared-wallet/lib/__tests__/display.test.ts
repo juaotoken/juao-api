@@ -18,7 +18,16 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { describe, expect, test } from 'vitest'
 
-import { balanceStat, memberRemaining } from '../display'
+import zh from '@/i18n/locales/zh.json'
+
+import { balanceStat, memberRemaining, periodLabel } from '../display'
+
+describe('periodLabel', () => {
+  test('the monthly limit does not reuse the check-in wording', () => {
+    const key = periodLabel({ period_type: 'month' })
+    expect(zh.translation[key as keyof typeof zh.translation]).toBe('本月')
+  })
+})
 
 describe('memberRemaining', () => {
   test('takes the smaller of the limited remainders and ignores unlimited ones', () => {

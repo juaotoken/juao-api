@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { WalletUsageItem } from '../types'
+import { hasTokenBreakdown } from './summary'
 
 /** Spreadsheet apps execute cells starting with these as formulas. */
 const FORMULA_PREFIX = /^[=+\-@\t\r]/
@@ -46,6 +47,9 @@ export function usageToCsv(
     `date,account,account_type,model,requests,tokens,amount_${csvText(options.currency)},quota,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cache_hit_rate`,
   ]
   for (const item of items) {
+    // Usage recorded before the breakdown existed is unknown, not zero.
+    const breakdown = (value: number) =>
+      hasTokenBreakdown(item) ? String(value) : ''
     lines.push(
       [
         csvText(item.bucket),
@@ -56,10 +60,10 @@ export function usageToCsv(
         String(item.tokens),
         options.amountOf(item.quota).toFixed(6),
         String(item.quota),
-        String(item.input_tokens),
-        String(item.output_tokens),
-        String(item.cache_read_tokens),
-        String(item.cache_write_tokens),
+        breakdown(item.input_tokens),
+        breakdown(item.output_tokens),
+        breakdown(item.cache_read_tokens),
+        breakdown(item.cache_write_tokens),
         item.input_tokens > 0
           ? (item.cache_read_tokens / item.input_tokens).toFixed(4)
           : '',

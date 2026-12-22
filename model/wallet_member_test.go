@@ -462,22 +462,22 @@ func TestMemberRewardsAndBalanceSpendUseSharedWallet(t *testing.T) {
 	assert.Equal(t, 1050, getUserQuotaFromDB(t, owner.Id))
 	assert.Equal(t, 0, getUserQuotaFromDB(t, member.Id))
 
-	// 邀请返利转余额进主账号钱包
+	// 成员不能把邀请返利转入余额：两边余额与返利都不变
 	transfer := int(common.QuotaPerUnit)
 	require.NoError(t, DB.Model(&User{}).Where("id = ?", member.Id).Update("aff_quota", transfer).Error)
 	memberRow := &User{Id: member.Id}
-	require.NoError(t, memberRow.TransferAffQuotaToQuota(transfer))
-	assert.Equal(t, 1050+transfer, getUserQuotaFromDB(t, owner.Id))
+	assert.ErrorIs(t, memberRow.TransferAffQuotaToQuota(transfer), ErrWalletMemberAffTransfer)
+	assert.Equal(t, 1050, getUserQuotaFromDB(t, owner.Id))
 	assert.Equal(t, 0, getUserQuotaFromDB(t, member.Id))
 	var after User
 	require.NoError(t, DB.Select("aff_quota").First(&after, member.Id).Error)
-	assert.Zero(t, after.AffQuota)
+	assert.Equal(t, transfer, after.AffQuota)
 
 	// 成员不能用共享余额购买个人订阅
 	plan := SubscriptionPlan{Title: "wallet-plan", PriceAmount: 1, Enabled: true, DurationUnit: "month", DurationValue: 1}
 	require.NoError(t, DB.Create(&plan).Error)
 	assert.ErrorIs(t, PurchaseSubscriptionWithBalance(member.Id, plan.Id), ErrWalletMemberBalancePurchase)
-	assert.Equal(t, 1050+transfer, getUserQuotaFromDB(t, owner.Id))
+	assert.Equal(t, 1050, getUserQuotaFromDB(t, owner.Id))
 }
 
 func TestWalletUsageSummaryIncludesOwnerSelf(t *testing.T) {

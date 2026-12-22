@@ -36,7 +36,9 @@ var (
 	// ErrWalletMemberBalancePurchase 成员不能用共享钱包余额购买个人订阅（订阅不共享）。
 	ErrWalletMemberBalancePurchase = errors.New("共享钱包成员不能使用余额购买套餐，请使用在线支付")
 	// ErrWalletCompanyInvalid 公司名称只能设在非成员账号上，且不超过 64 个字符。
-	ErrWalletCompanyInvalid = errors.New("公司名称只能设置在非成员账号上，且不超过 64 个字符")
+	// ErrWalletMemberAffTransfer 拒绝成员把邀请返利转入余额：成员没有自己的钱包，转入等同充值。
+	ErrWalletMemberAffTransfer = errors.New("共享钱包成员不能把邀请返利转入余额")
+	ErrWalletCompanyInvalid    = errors.New("公司名称只能设置在非成员账号上，且不超过 64 个字符")
 	// ErrWalletBalanceInsufficient 付款钱包余额不足（先查后扣的旧计费路径使用）。
 	ErrWalletBalanceInsufficient = errors.New("钱包余额不足")
 	// ErrWalletUserLinked 共享钱包主账号或成员不能直接删除。

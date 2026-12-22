@@ -145,7 +145,7 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/wxpay/pay", middleware.CriticalRateLimit(), middleware.RejectSharedWalletMember(), controller.RequestWeChatDirectPay)
 				selfRoute.POST("/alipay/pay", middleware.CriticalRateLimit(), middleware.RejectSharedWalletMember(), controller.RequestAlipayDirectPay)
 				selfRoute.GET("/direct-pay/status", controller.GetDirectPayOrderStatus)
-				selfRoute.POST("/aff_transfer", middleware.UserCriticalRateLimit("aff-transfer"), controller.TransferAffQuota)
+				selfRoute.POST("/aff_transfer", middleware.UserCriticalRateLimit("aff-transfer"), middleware.RejectSharedWalletMember(), controller.TransferAffQuota)
 				selfRoute.PUT("/setting", controller.UpdateUserSetting)
 
 				// 共享钱包：主账号管理成员额度、查看消费汇总

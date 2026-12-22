@@ -24,6 +24,7 @@ import {
   StaticDataTable,
   type StaticDataTableColumn,
 } from '@/components/data-table'
+import { getResolvedColumnClassName } from '@/components/data-table/core/column-pinning'
 import { ErrorState } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -32,6 +33,11 @@ import { getWalletMembers } from '../api'
 import { formatRemaining, formatUsedOfLimit, periodLabel } from '../lib/display'
 import type { WalletMember } from '../types'
 import { MemberLimitsDialog } from './member-limits-dialog'
+
+// Keep "Adjust limits" fully visible when the table scrolls sideways.
+const pinnedClassName = getResolvedColumnClassName(undefined, [
+  { columnId: 'actions', side: 'right' },
+])
 
 export function MembersTab() {
   const { t } = useTranslation()
@@ -72,6 +78,8 @@ export function MembersTab() {
     {
       id: 'actions',
       header: '',
+      className: pinnedClassName('actions', 'header'),
+      cellClassName: pinnedClassName('actions', 'cell'),
       cell: (m) => (
         <Button size='sm' variant='outline' onClick={() => setEditing(m)}>
           {t('Adjust limits')}
@@ -100,6 +108,7 @@ export function MembersTab() {
         columns={columns}
         data={query.data ?? []}
         getRowKey={(m) => m.user_id}
+        getRowClassName={() => 'group'}
         empty={!query.isLoading && (query.data ?? []).length === 0}
         emptyContent={query.isLoading ? t('Loading...') : t('No members')}
       />

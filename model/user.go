@@ -631,22 +631,18 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 		return err
 	}
 
+	if user.WalletUserId > 0 {
+		return ErrWalletMemberAffTransfer
+	}
+
 	// 再次检查用户的AffQuota是否足够
 	if user.AffQuota < quota {
 		return errors.New("邀请额度不足！")
 	}
 
-	// 更新用户额度（共享钱包成员加到主账号钱包）
+	// 更新用户额度
 	user.AffQuota -= quota
-	walletUserId := user.WalletUserId
-	if walletUserId > 0 {
-		if err := tx.Model(&User{}).Where("id = ?", walletUserId).
-			Update("quota", gorm.Expr("quota + ?", quota)).Error; err != nil {
-			return err
-		}
-	} else {
-		user.Quota += quota
-	}
+	user.Quota += quota
 
 	// 保存用户状态
 	if err := tx.Save(user).Error; err != nil {
@@ -654,15 +650,7 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 	}
 
 	// 提交事务
-	if err := tx.Commit().Error; err != nil {
-		return err
-	}
-	if walletUserId > 0 {
-		if err := cacheIncrUserQuota(walletUserId, int64(quota)); err != nil {
-			common.SysLog("failed to sync shared wallet owner cache after aff transfer: " + err.Error())
-		}
-	}
-	return nil
+	return tx.Commit().Error
 }
 
 func (user *User) prepareForInsert(tx *gorm.DB) error {

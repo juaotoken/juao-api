@@ -30,7 +30,7 @@ export function formatUsedOfLimit(used: number, limit: number): string {
 
 export function periodLabel(member: Pick<WalletMember, 'period_type'>): string {
   if (member.period_type === 'day') return t('Today')
-  if (member.period_type === 'month') return t('This month')
+  if (member.period_type === 'month') return t('Current month')
   return t('No period limit')
 }
 
