@@ -169,6 +169,14 @@ export function parseLogOther(other: string): LogOtherData | null {
   }
 }
 
+/**
+ * The caller's User-Agent: lifted to the top level for the log owner, still
+ * under admin_info in the admin view.
+ */
+export function getLogUserAgent(other: LogOtherData | null): string {
+  return other?.user_agent || other?.admin_info?.user_agent || ''
+}
+
 export function getReasoningEffortVariant(
   effort: string | undefined
 ): StatusBadgeProps['variant'] {

@@ -60,8 +60,8 @@ import { useLogsViewScope, useUsageLogsContext } from './usage-logs-provider'
 
 const route = getRouteApi('/_authenticated/usage-logs/$section')
 
-// Select value for "no cost filter"; never sent to the backend.
-const QUOTA_FILTER_ALL = 'all'
+// Select value for "no filter"; never sent to the backend.
+const ZERO_FILTER_ALL = 'all'
 
 type LogTypeValue = (typeof LOG_TYPE_FILTERS)[number]['value']
 const logTypeValueSet = new Set<string>(
@@ -98,6 +98,9 @@ function buildSearchSourceKey(values: {
   requestId?: unknown
   upstreamRequestId?: unknown
   quota?: unknown
+  output?: unknown
+  ip?: unknown
+  userAgent?: unknown
   type?: unknown
 }) {
   return [
@@ -111,6 +114,9 @@ function buildSearchSourceKey(values: {
     values.requestId,
     values.upstreamRequestId,
     values.quota,
+    values.output,
+    values.ip,
+    values.userAgent,
     Array.isArray(values.type) ? values.type.join(',') : values.type,
   ]
     .map((value) => String(value ?? ''))
@@ -164,6 +170,9 @@ export function CommonLogsFilterBar<TData>(
       requestId: searchParams.requestId,
       upstreamRequestId: searchParams.upstreamRequestId,
       quota: searchParams.quota,
+      output: searchParams.output,
+      ip: searchParams.ip,
+      userAgent: searchParams.userAgent,
       type: searchParams.type,
     }
     const filters: CommonLogFilters = {
@@ -179,6 +188,9 @@ export function CommonLogsFilterBar<TData>(
       requestId: searchParams.requestId || undefined,
       upstreamRequestId: searchParams.upstreamRequestId || undefined,
       quota: searchParams.quota,
+      output: searchParams.output,
+      ip: searchParams.ip || undefined,
+      userAgent: searchParams.userAgent || undefined,
     }
     return {
       sourceKey: buildSearchSourceKey(sourceValues),
@@ -196,6 +208,9 @@ export function CommonLogsFilterBar<TData>(
     searchParams.requestId,
     searchParams.upstreamRequestId,
     searchParams.quota,
+    searchParams.output,
+    searchParams.ip,
+    searchParams.userAgent,
     searchParams.type,
   ])
   const [draft, setDraft] = useState<CommonLogDraft>(() => searchState)
@@ -275,13 +290,16 @@ export function CommonLogsFilterBar<TData>(
     !!filters.username ||
     !!filters.channel ||
     !!filters.requestId ||
-    !!filters.upstreamRequestId
+    !!filters.upstreamRequestId ||
+    !!filters.ip ||
+    !!filters.userAgent
 
   const hasTypeFilter = logType !== LOG_TYPE_ALL_VALUE
   const hasAdditionalFilters =
     !!filters.model ||
     !!filters.group ||
     !!filters.quota ||
+    !!filters.output ||
     hasTypeFilter ||
     hasExpandedFilters
 
@@ -291,6 +309,8 @@ export function CommonLogsFilterBar<TData>(
     isAdmin ? filters.channel : undefined,
     filters.requestId,
     filters.upstreamRequestId,
+    filters.ip,
+    filters.userAgent,
   ].filter(Boolean).length
   const sensitiveInputClass = sensitiveVisible
     ? undefined
@@ -306,9 +326,17 @@ export function CommonLogsFilterBar<TData>(
   )
   const quotaItems = useMemo(
     () => [
-      { value: QUOTA_FILTER_ALL, label: t('All costs') },
+      { value: ZERO_FILTER_ALL, label: t('All costs') },
       { value: 'zero', label: t('Cost is 0') },
       { value: 'nonzero', label: t('Cost is not 0') },
+    ],
+    [t]
+  )
+  const outputItems = useMemo(
+    () => [
+      { value: ZERO_FILTER_ALL, label: t('All output tokens') },
+      { value: 'zero', label: t('Output tokens are 0') },
+      { value: 'nonzero', label: t('Output tokens are not 0') },
     ],
     [t]
   )
@@ -339,9 +367,7 @@ export function CommonLogsFilterBar<TData>(
     </Tooltip>
   )
 
-  const exportButton = (
-    <ExportLogsButton filters={filters} logType={logType} />
-  )
+  const exportButton = <ExportLogsButton filters={filters} logType={logType} />
 
   const actionGroup = (
     <>
@@ -464,24 +490,28 @@ export function CommonLogsFilterBar<TData>(
       </Select>
     </LogsFilterField>
   )
-  const quotaFilter = (
+  const renderZeroFilter = (
+    field: 'quota' | 'output',
+    label: string,
+    items: { value: string; label: string }[]
+  ) => (
     <LogsFilterField>
       <Select
-        items={quotaItems}
-        value={filters.quota ?? QUOTA_FILTER_ALL}
+        items={items}
+        value={filters[field] ?? ZERO_FILTER_ALL}
         onValueChange={(value) =>
           handleChange(
-            'quota',
+            field,
             value === 'zero' || value === 'nonzero' ? value : undefined
           )
         }
       >
-        <SelectTrigger aria-label={t('Cost')}>
+        <SelectTrigger aria-label={label}>
           <SelectValue className='min-w-0' />
         </SelectTrigger>
         <SelectContent alignItemWithTrigger={false}>
           <SelectGroup>
-            {quotaItems.map((item) => (
+            {items.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 {item.label}
               </SelectItem>
@@ -490,6 +520,12 @@ export function CommonLogsFilterBar<TData>(
         </SelectContent>
       </Select>
     </LogsFilterField>
+  )
+  const quotaFilter = renderZeroFilter('quota', t('Cost'), quotaItems)
+  const outputFilter = renderZeroFilter(
+    'output',
+    t('Output Tokens'),
+    outputItems
   )
   const advancedFilters = (
     <>
@@ -539,6 +575,23 @@ export function CommonLogsFilterBar<TData>(
           onKeyDown={handleKeyDown}
         />
       </LogsFilterField>
+      <LogsFilterField>
+        <LogsFilterInput
+          placeholder={t('IP (exact match)')}
+          className={sensitiveInputClass}
+          value={filters.ip || ''}
+          onChange={(e) => handleChange('ip', e.target.value)}
+          onKeyDown={handleKeyDown}
+        />
+      </LogsFilterField>
+      <LogsFilterField>
+        <LogsFilterInput
+          placeholder={t('UA (contains)')}
+          value={filters.userAgent || ''}
+          onChange={(e) => handleChange('userAgent', e.target.value)}
+          onKeyDown={handleKeyDown}
+        />
+      </LogsFilterField>
     </>
   )
 
@@ -555,6 +608,7 @@ export function CommonLogsFilterBar<TData>(
           {groupFilter}
           {typeFilter}
           {quotaFilter}
+          {outputFilter}
         </>
       }
       advancedFilters={advancedFilters}
@@ -565,13 +619,18 @@ export function CommonLogsFilterBar<TData>(
           {groupFilter}
           {typeFilter}
           {quotaFilter}
+          {outputFilter}
           {advancedFilters}
         </>
       }
       mobileFilterCount={
-        [filters.model, filters.group, filters.quota, hasTypeFilter].filter(
-          Boolean
-        ).length + expandedFilterCount
+        [
+          filters.model,
+          filters.group,
+          filters.quota,
+          filters.output,
+          hasTypeFilter,
+        ].filter(Boolean).length + expandedFilterCount
       }
       hasAdvancedActiveFilters={hasExpandedFilters}
       advancedFilterCount={expandedFilterCount}

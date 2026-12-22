@@ -4,7 +4,9 @@ import type { CommonLogFilters } from '@/features/usage-logs/types'
 
 import { convertToExportFilters } from '../convert-filters'
 
-function makeFilters(overrides: Partial<CommonLogFilters> = {}): CommonLogFilters {
+function makeFilters(
+  overrides: Partial<CommonLogFilters> = {}
+): CommonLogFilters {
   return {
     startTime: new Date('2026-12-01T00:00:00Z'),
     endTime: new Date('2026-12-02T12:00:00Z'),
@@ -22,20 +24,30 @@ describe('convertToExportFilters', () => {
         requestId: 'req-1',
         upstreamRequestId: 'up-1',
         quota: 'zero',
+        output: 'nonzero',
+        ip: '1.2.3.4',
+        userAgent: 'curl',
       }),
       '2'
     )
 
     expect(result).toEqual({
       log_type: 2,
-      start_timestamp: Math.floor(new Date('2026-12-01T00:00:00Z').getTime() / 1000),
-      end_timestamp: Math.floor(new Date('2026-12-02T12:00:00Z').getTime() / 1000),
+      start_timestamp: Math.floor(
+        new Date('2026-12-01T00:00:00Z').getTime() / 1000
+      ),
+      end_timestamp: Math.floor(
+        new Date('2026-12-02T12:00:00Z').getTime() / 1000
+      ),
       model_name: 'gpt-4o',
       token_name: 'tk1',
       group: 'vip',
       request_id: 'req-1',
       upstream_request_id: 'up-1',
       quota_filter: 'zero',
+      output_filter: 'nonzero',
+      ip: '1.2.3.4',
+      user_agent: 'curl',
     })
   })
 

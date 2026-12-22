@@ -17,12 +17,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+} from '@tanstack/react-table'
 import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
 
 import type { UsageLog } from '../../data/schema'
 import type { LogOtherData } from '../../types'
+import { useCommonLogsColumns } from '../columns/common-logs-columns'
 import { DetailsDialog } from '../dialogs/details-dialog'
+import { UsageLogsProvider } from '../usage-logs-provider'
 
 const queryClients: QueryClient[] = []
 
@@ -93,5 +100,52 @@ describe('usage log caller user agent', () => {
   test('logs without a User-Agent show no empty row', () => {
     renderDetails({}, false)
     expect(screen.queryByText('User Agent')).toBeNull()
+  })
+})
+
+function CallerColumns(props: { log: UsageLog; isAdmin: boolean }) {
+  const table = useReactTable({
+    data: [props.log],
+    columns: useCommonLogsColumns(props.isAdmin, false),
+    getCoreRowModel: getCoreRowModel(),
+  })
+  return table
+    .getRowModel()
+    .rows[0].getAllCells()
+    .filter((cell) => ['ip', 'user_agent'].includes(cell.column.id))
+    .map((cell) => (
+      <div key={cell.id} data-testid={cell.column.id}>
+        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+      </div>
+    ))
+}
+
+function renderCallerColumns(log: UsageLog, isAdmin: boolean): void {
+  render(
+    <UsageLogsProvider>
+      <CallerColumns log={log} isAdmin={isAdmin} />
+    </UsageLogsProvider>
+  )
+}
+
+describe('usage log IP and UA columns', () => {
+  test('users see the IP and User-Agent of their own request in the list', () => {
+    const log = { ...makeLog({ user_agent: 'curl/8.7.1' }), ip: '1.2.3.4' }
+    renderCallerColumns(log, false)
+    expect(screen.getByTestId('ip')).toHaveTextContent('1.2.3.4')
+    expect(screen.getByTestId('user_agent')).toHaveTextContent('curl/8.7.1')
+  })
+
+  test('admins see the User-Agent stored under admin_info in the list', () => {
+    renderCallerColumns(
+      makeLog({ admin_info: { user_agent: 'codex/0.179' } }),
+      true
+    )
+    expect(screen.getByTestId('user_agent')).toHaveTextContent('codex/0.179')
+  })
+
+  test("a management log does not show users the operator's IP", () => {
+    renderCallerColumns({ ...makeLog({}), type: 3, ip: '9.9.9.9' }, false)
+    expect(screen.getByTestId('ip')).toBeEmptyDOMElement()
   })
 })

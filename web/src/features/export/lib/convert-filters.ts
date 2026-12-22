@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { CommonLogFilters } from '@/features/usage-logs/types'
+
 import type { ExportFilters } from '../types'
 
 /**
@@ -43,5 +44,8 @@ export function convertToExportFilters(
     request_id: filters.requestId,
     upstream_request_id: filters.upstreamRequestId,
     quota_filter: filters.quota,
+    output_filter: filters.output,
+    ip: filters.ip,
+    user_agent: filters.userAgent,
   }
 }

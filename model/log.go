@@ -337,6 +337,7 @@ func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string,
 	username := c.GetString("username")
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
+	setLogUserAgent(c, other)
 	otherStr := other.JSONString()
 	needRecordIp := shouldRecordClientIp(userId)
 	log := &Log{
@@ -383,6 +384,17 @@ func truncateUserAgent(value string) string {
 	return string(runes[:maxRunes])
 }
 
+// setLogUserAgent records the caller's User-Agent on a consume or error log. It
+// is stored under admin_info; the log owner's view lifts it out for them.
+func setLogUserAgent(c *gin.Context, other *LogOther) {
+	if c == nil || c.Request == nil {
+		return
+	}
+	if userAgent := c.Request.UserAgent(); userAgent != "" {
+		other.SetAdmin("user_agent", truncateUserAgent(userAgent))
+	}
+}
+
 type RecordConsumeLogParams struct {
 	ChannelId        int       `json:"channel_id"`
 	PromptTokens     int       `json:"prompt_tokens"`
@@ -407,13 +419,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
 	createdAt := common.GetTimestamp()
-	// The client User-Agent is admin-only diagnostic metadata: it goes under
-	// admin_info, which self/token log APIs strip for non-admin viewers.
-	if c != nil && c.Request != nil {
-		if userAgent := c.Request.UserAgent(); userAgent != "" {
-			params.Other.SetAdmin("user_agent", truncateUserAgent(userAgent))
-		}
-	}
+	setLogUserAgent(c, params.Other)
 	otherStr := params.Other.JSONString()
 	needRecordIp := shouldRecordClientIp(userId)
 	log := &Log{
@@ -537,38 +543,21 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 	}
 }
 
-// 日志列表的「费用」过滤取值。
-const (
-	LogQuotaFilterZero    = "zero"
-	LogQuotaFilterNonZero = "nonzero"
-)
-
-// applyLogQuotaFilter 按费用是否为 0 过滤日志。费用只对消费与错误日志有意义：
-// 未指定日志类型时同时限定为这两类（错误日志费用恒为 0，选「为 0」时会一并列出）；
-// 指定了类型时只在该类型内按费用过滤。其他取值视为不过滤。
-func applyLogQuotaFilter(tx *gorm.DB, logType int, quotaFilter string) *gorm.DB {
-	switch quotaFilter {
-	case LogQuotaFilterZero:
-		tx = tx.Where("logs.quota = ?", 0)
-	case LogQuotaFilterNonZero:
-		tx = tx.Where("logs.quota <> ?", 0)
-	default:
-		return tx
-	}
-	if logType == LogTypeUnknown {
-		tx = tx.Where("logs.type IN ?", []int{LogTypeConsume, LogTypeError})
-	}
-	return tx
-}
-
-func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, upstreamRequestId string, quotaFilter string) (logs []*Log, total int64, err error) {
+func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, upstreamRequestId string, filter LogSearchFilter) (logs []*Log, total int64, err error) {
 	var tx *gorm.DB
 	if logType == LogTypeUnknown {
 		tx = LOG_DB
 	} else {
 		tx = LOG_DB.Where("logs.type = ?", logType)
 	}
-	tx = applyLogQuotaFilter(tx, logType, quotaFilter)
+	// Only an exact username or IP narrows the rows a User-Agent search reads.
+	narrowed := (username != "" && !strings.Contains(username, "%")) || filter.IP != ""
+	if err = validateUserAgentSearchRange(filter, startTimestamp, endTimestamp, narrowed); err != nil {
+		return nil, 0, err
+	}
+	if tx, err = applyLogSearchFilter(tx, logType, filter); err != nil {
+		return nil, 0, err
+	}
 
 	if tx, err = applyExplicitLogTextFilter(tx, "logs.model_name", modelName); err != nil {
 		return nil, 0, err
@@ -597,15 +586,15 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 	if group != "" {
 		tx = tx.Where("logs."+logGroupCol+" = ?", group)
 	}
-	err = tx.Model(&Log{}).Count(&total).Error
-	if err != nil {
-		return nil, 0, err
-	}
 	order := "logs.created_at desc, logs.id desc"
 	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
 		order = clickHouseLogOrder("logs.")
 	}
-	err = tx.Order(order).Limit(num).Offset(startIdx).Find(&logs).Error
+	if filter.scansRows() {
+		logs, total, err = findScannedLogPage(tx, order, startIdx, num)
+	} else if err = tx.Model(&Log{}).Count(&total).Error; err == nil {
+		err = tx.Order(order).Limit(num).Offset(startIdx).Find(&logs).Error
+	}
 	if err != nil {
 		return nil, 0, err
 	}
@@ -661,14 +650,16 @@ const logSearchCountLimit = 10000
 // applyUserLogConditions builds the shared filter chain for a user's own logs.
 // List, count, and export paging all use it so an export always matches what
 // the usage-logs page shows for the same filters.
-func applyUserLogConditions(tx *gorm.DB, userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, group string, requestId string, upstreamRequestId string, quotaFilter string, hideRetriedErrors bool) (*gorm.DB, error) {
+func applyUserLogConditions(tx *gorm.DB, userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, group string, requestId string, upstreamRequestId string, filter LogSearchFilter, hideRetriedErrors bool) (*gorm.DB, error) {
 	var err error
 	if logType == LogTypeUnknown {
 		tx = tx.Where("logs.user_id = ?", userId)
 	} else {
 		tx = tx.Where("logs.user_id = ? and logs.type = ?", userId, logType)
 	}
-	tx = applyLogQuotaFilter(tx, logType, quotaFilter)
+	if tx, err = applyLogSearchFilter(tx, logType, filter); err != nil {
+		return nil, err
+	}
 	if hideRetriedErrors && (logType == LogTypeUnknown || logType == LogTypeError) {
 		tx = excludeRetriedErrorLogs(tx, "user_id", userId)
 	}
@@ -699,10 +690,22 @@ func applyUserLogConditions(tx *gorm.DB, userId int, logType int, startTimestamp
 
 // GetUserLogs 查询某用户自己的日志。hideRetriedErrors 为真时只保留每个请求的
 // 最终结果（见 excludeRetriedErrorLogs），普通用户走这条；管理员查自己的日志不隐藏。
-func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, startIdx int, num int, group string, requestId string, upstreamRequestId string, quotaFilter string, hideRetriedErrors bool) (logs []*Log, total int64, err error) {
-	tx, err := applyUserLogConditions(LOG_DB, userId, logType, startTimestamp, endTimestamp, modelName, tokenName, group, requestId, upstreamRequestId, quotaFilter, hideRetriedErrors)
+func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, startIdx int, num int, group string, requestId string, upstreamRequestId string, filter LogSearchFilter, hideRetriedErrors bool) (logs []*Log, total int64, err error) {
+	if err := validateUserAgentSearchRange(filter, startTimestamp, endTimestamp, true); err != nil {
+		return nil, 0, err
+	}
+	tx, err := applyUserLogConditions(LOG_DB, userId, logType, startTimestamp, endTimestamp, modelName, tokenName, group, requestId, upstreamRequestId, filter, hideRetriedErrors)
 	if err != nil {
 		return nil, 0, err
+	}
+	if filter.scansRows() {
+		logs, total, err = findScannedLogPage(tx, "logs.id desc", startIdx, num)
+		if err != nil {
+			common.SysError("failed to search user logs: " + err.Error())
+			return nil, 0, errors.New("查询日志失败")
+		}
+		formatUserLogs(logs, startIdx)
+		return logs, total, nil
 	}
 	err = tx.Model(&Log{}).Limit(logSearchCountLimit).Count(&total).Error
 	if err != nil {
@@ -726,8 +729,8 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 // CountUserLogs returns the row count for the same filters as GetUserLogs,
 // without the list-search cap, so an export can compute progress once instead
 // of re-counting on every page.
-func CountUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, group string, requestId string, upstreamRequestId string, quotaFilter string, hideRetriedErrors bool) (int64, error) {
-	tx, err := applyUserLogConditions(LOG_DB, userId, logType, startTimestamp, endTimestamp, modelName, tokenName, group, requestId, upstreamRequestId, quotaFilter, hideRetriedErrors)
+func CountUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, group string, requestId string, upstreamRequestId string, filter LogSearchFilter, hideRetriedErrors bool) (int64, error) {
+	tx, err := applyUserLogConditions(LOG_DB, userId, logType, startTimestamp, endTimestamp, modelName, tokenName, group, requestId, upstreamRequestId, filter, hideRetriedErrors)
 	if err != nil {
 		return 0, err
 	}
@@ -754,8 +757,8 @@ type LogExportCursor struct {
 // id index no matter how deep the export goes. OFFSET would make a
 // multi-million-row user scan the whole range on every page and compete with
 // relay writes.
-func GetUserLogsPage(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, group string, requestId string, upstreamRequestId string, quotaFilter string, hideRetriedErrors bool, cursor LogExportCursor, num int) ([]*Log, LogExportCursor, error) {
-	tx, err := applyUserLogConditions(LOG_DB, userId, logType, startTimestamp, endTimestamp, modelName, tokenName, group, requestId, upstreamRequestId, quotaFilter, hideRetriedErrors)
+func GetUserLogsPage(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, group string, requestId string, upstreamRequestId string, filter LogSearchFilter, hideRetriedErrors bool, cursor LogExportCursor, num int) ([]*Log, LogExportCursor, error) {
+	tx, err := applyUserLogConditions(LOG_DB, userId, logType, startTimestamp, endTimestamp, modelName, tokenName, group, requestId, upstreamRequestId, filter, hideRetriedErrors)
 	if err != nil {
 		return nil, cursor, err
 	}

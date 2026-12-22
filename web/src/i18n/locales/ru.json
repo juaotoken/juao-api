@@ -7145,6 +7145,12 @@
     "Spending of you and your members by account, by model, or per day in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Figures are refreshed about every 5 minutes.": "Расходы ваши и участников по аккаунтам, по моделям или по дням (пекинское время). API-ключи, содержимое запросов, IP и журналы участников не показываются. Данные обновляются примерно каждые 5 минут.",
     "Cache read tokens": "Токены чтения кэша",
     "Cache write tokens": "Токены записи кэша",
-    "Cache hit rate": "Доля попаданий в кэш"
+    "Cache hit rate": "Доля попаданий в кэш",
+    "All output tokens": "Любой вывод",
+    "Output tokens are 0": "Вывод равен 0",
+    "Output tokens are not 0": "Вывод не 0",
+    "IP (exact match)": "IP (точное совпадение)",
+    "UA (contains)": "UA (содержит)",
+    "UA": "UA"
   }
 }

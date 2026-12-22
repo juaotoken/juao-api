@@ -73,6 +73,7 @@ import { AuditDetailFields } from '../../audit/components/audit-detail-fields'
 import type { UsageLog } from '../../data/schema'
 import { estimatedPromptTokens } from '../../lib/estimated-tokens'
 import {
+  getLogUserAgent,
   parseLogOther,
   getParamOverrideActionLabel,
   parseAuditLine,
@@ -87,6 +88,7 @@ import {
 } from '../../lib/format'
 import { buildQuotaAuditOperation } from '../../lib/quota-audit-operation'
 import {
+  canShowLogIp,
   getLogTypeConfig,
   isPerCallBilling,
   isTimingLogType,
@@ -541,11 +543,9 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const hasAudioTokens = other?.ws || other?.audio
   const showTiming = isTimingLogType(props.log.type)
   const showAdminIp =
-    !!props.log.ip && (showTiming || (props.isAdmin && isTopup))
+    !!props.log.ip && canShowLogIp(props.log.type, props.isAdmin)
   const adminInfo = other?.admin_info
-  // The caller's User-Agent: lifted to the top level for the log owner, still
-  // under admin_info in the admin view.
-  const callerUserAgent = other?.user_agent || adminInfo?.user_agent
+  const callerUserAgent = getLogUserAgent(other)
   const rawRequest = adminInfo?.raw_request
   // method 与 url 合成一行展示；两者都缺时整行不渲染，
   // 避免在排查页面上留一个读起来像「记了但内容为空」的空值格。

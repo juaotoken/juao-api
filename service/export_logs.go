@@ -58,6 +58,13 @@ type LogExportFilters struct {
 	RequestID         string `json:"request_id"`
 	UpstreamRequestID string `json:"upstream_request_id"`
 	QuotaFilter       string `json:"quota_filter"`
+	OutputFilter      string `json:"output_filter"`
+	IP                string `json:"ip"`
+	UserAgent         string `json:"user_agent"`
+}
+
+func (f LogExportFilters) searchFilter() model.LogSearchFilter {
+	return model.LogSearchFilter{Quota: f.QuotaFilter, Output: f.OutputFilter, IP: f.IP, UserAgent: f.UserAgent}
 }
 
 // LogExportDownloadTTL is how long a presigned download link stays valid.
@@ -205,7 +212,7 @@ func exportUserLogsCSV(ctx context.Context, userID int, fileName string, filters
 	hideRetriedErrors := true
 	total, err := model.CountUserLogs(userID, filters.LogType, filters.StartTimestamp, filters.EndTimestamp,
 		filters.ModelName, filters.TokenName, filters.Group, filters.RequestID, filters.UpstreamRequestID,
-		filters.QuotaFilter, hideRetriedErrors)
+		filters.searchFilter(), hideRetriedErrors)
 	if err != nil {
 		return "", 0, fmt.Errorf("count logs failed: %w", err)
 	}
@@ -231,7 +238,7 @@ func exportUserLogsCSV(ctx context.Context, userID int, fileName string, filters
 	fetch := func(cursor model.LogExportCursor) ([]*model.Log, model.LogExportCursor, error) {
 		return model.GetUserLogsPage(userID, filters.LogType, filters.StartTimestamp, filters.EndTimestamp,
 			filters.ModelName, filters.TokenName, filters.Group, filters.RequestID, filters.UpstreamRequestID,
-			filters.QuotaFilter, hideRetriedErrors, cursor, logExportBatchSize)
+			filters.searchFilter(), hideRetriedErrors, cursor, logExportBatchSize)
 	}
 	// Progress covers reading rows (0-90) and compressing/uploading (90-95);
 	// the last 5 is the upload.

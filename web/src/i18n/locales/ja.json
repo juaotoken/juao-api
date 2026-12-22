@@ -7145,6 +7145,12 @@
     "Spending of you and your members by account, by model, or per day in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Figures are refreshed about every 5 minutes.": "あなたとメンバーの利用額をアカウント別・モデル別・日別（北京時間）に表示します。メンバーのAPIキー、リクエスト内容、IP、ログ明細は表示されません。データは約5分ごとに更新されます。",
     "Cache read tokens": "キャッシュ読み取りトークン",
     "Cache write tokens": "キャッシュ書き込みトークン",
-    "Cache hit rate": "キャッシュヒット率"
+    "Cache hit rate": "キャッシュヒット率",
+    "All output tokens": "すべての出力",
+    "Output tokens are 0": "出力が 0",
+    "Output tokens are not 0": "出力が 0 以外",
+    "IP (exact match)": "IP（完全一致）",
+    "UA (contains)": "UA（部分一致）",
+    "UA": "UA"
   }
 }

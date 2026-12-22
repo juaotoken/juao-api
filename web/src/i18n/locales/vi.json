@@ -7145,6 +7145,12 @@
     "Spending of you and your members by account, by model, or per day in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Figures are refreshed about every 5 minutes.": "Chi tiêu của bạn và thành viên theo tài khoản, theo mô hình hoặc theo ngày (giờ Bắc Kinh). Không hiển thị khóa API, nội dung yêu cầu, IP và nhật ký của thành viên. Dữ liệu cập nhật khoảng mỗi 5 phút.",
     "Cache read tokens": "Token đọc bộ nhớ đệm",
     "Cache write tokens": "Token ghi bộ nhớ đệm",
-    "Cache hit rate": "Tỷ lệ trúng bộ nhớ đệm"
+    "Cache hit rate": "Tỷ lệ trúng bộ nhớ đệm",
+    "All output tokens": "Mọi token đầu ra",
+    "Output tokens are 0": "Token đầu ra bằng 0",
+    "Output tokens are not 0": "Token đầu ra khác 0",
+    "IP (exact match)": "IP (khớp chính xác)",
+    "UA (contains)": "UA (chứa)",
+    "UA": "UA"
   }
 }

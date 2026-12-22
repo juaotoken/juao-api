@@ -89,21 +89,21 @@ func TestGetUserLogsHidesRetriedErrorAttempts(t *testing.T) {
 				return result
 			}
 
-			userLogs, total, err := GetUserLogs(userId, LogTypeUnknown, 0, 0, "", "", 0, 50, "", "", "", "", true)
+			userLogs, total, err := GetUserLogs(userId, LogTypeUnknown, 0, 0, "", "", 0, 50, "", "", "", LogSearchFilter{}, true)
 			require.NoError(t, err)
 			assert.Equal(t, []string{"topup", "status_code=500, only", "consume", "status_code=400, final"}, contents(userLogs))
 			assert.EqualValues(t, 4, total, "分页总数必须与过滤后的行数一致")
 
-			errorLogs, total, err := GetUserLogs(userId, LogTypeError, 0, 0, "", "", 0, 50, "", "", "", "", true)
+			errorLogs, total, err := GetUserLogs(userId, LogTypeError, 0, 0, "", "", 0, 50, "", "", "", LogSearchFilter{}, true)
 			require.NoError(t, err)
 			assert.Equal(t, []string{"status_code=500, only", "status_code=400, final"}, contents(errorLogs))
 			assert.EqualValues(t, 2, total)
 
-			byRequest, _, err := GetUserLogs(userId, LogTypeUnknown, 0, 0, "", "", 0, 50, "", "req-retry-ok", "", "", true)
+			byRequest, _, err := GetUserLogs(userId, LogTypeUnknown, 0, 0, "", "", 0, 50, "", "req-retry-ok", "", LogSearchFilter{}, true)
 			require.NoError(t, err)
 			assert.Equal(t, []string{"consume"}, contents(byRequest), "按 request_id 查也只看到重试后的成功日志")
 
-			adminView, total, err := GetUserLogs(userId, LogTypeError, 0, 0, "", "", 0, 50, "", "", "", "", false)
+			adminView, total, err := GetUserLogs(userId, LogTypeError, 0, 0, "", "", 0, 50, "", "", "", LogSearchFilter{}, false)
 			require.NoError(t, err)
 			assert.Len(t, adminView, 5, "管理员看到全部失败尝试")
 			assert.EqualValues(t, 5, total)
@@ -159,23 +159,114 @@ func TestLogQuotaFilter(t *testing.T) {
 				filter  string
 				want    []string
 			}{
-				{LogTypeUnknown, LogQuotaFilterZero, []string{"error", "consume-free"}},
-				{LogTypeUnknown, LogQuotaFilterNonZero, []string{"consume-paid"}},
-				{LogTypeConsume, LogQuotaFilterZero, []string{"consume-free"}},
-				{LogTypeConsume, LogQuotaFilterNonZero, []string{"consume-paid"}},
-				{LogTypeError, LogQuotaFilterZero, []string{"error"}},
+				{LogTypeUnknown, LogZeroFilterZero, []string{"error", "consume-free"}},
+				{LogTypeUnknown, LogZeroFilterNonZero, []string{"consume-paid"}},
+				{LogTypeConsume, LogZeroFilterZero, []string{"consume-free"}},
+				{LogTypeConsume, LogZeroFilterNonZero, []string{"consume-paid"}},
+				{LogTypeError, LogZeroFilterZero, []string{"error"}},
 				{LogTypeUnknown, "", []string{"system", "topup", "error", "consume-paid", "consume-free"}},
 			} {
-				userLogs, total, err := GetUserLogs(userId, tc.logType, 0, 0, "", "", 0, 50, "", "", "", tc.filter, false)
+				userLogs, total, err := GetUserLogs(userId, tc.logType, 0, 0, "", "", 0, 50, "", "", "", LogSearchFilter{Quota: tc.filter}, false)
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, contents(userLogs), "user type=%d filter=%q", tc.logType, tc.filter)
 				assert.EqualValues(t, len(tc.want), total)
 
-				adminLogs, total, err := GetAllLogs(tc.logType, 0, 0, "", "", "", 0, 50, 0, "", "", "", tc.filter)
+				adminLogs, total, err := GetAllLogs(tc.logType, 0, 0, "", "", "", 0, 50, 0, "", "", "", LogSearchFilter{Quota: tc.filter})
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, contents(adminLogs), "admin type=%d filter=%q", tc.logType, tc.filter)
 				assert.EqualValues(t, len(tc.want), total)
 			}
 		})
 	}
+}
+
+func TestLogSearchFilterByIPUserAgentAndOutput(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			useRetryVisibilityLogDB(t, dialect)
+			const userId = 61
+			ua := func(value string) string { return `{"admin_info":{"user_agent":"` + value + `"},"model":"curl-model"}` }
+			rows := []Log{
+				{UserId: userId, Username: "u", Type: LogTypeConsume, CompletionTokens: 5, CreatedAt: 100, RequestId: "r1", Content: "claude", Ip: "1.2.3.4", Other: ua("claude-cli/2.1 (external)")},
+				{UserId: userId, Username: "u", Type: LogTypeConsume, CompletionTokens: 0, CreatedAt: 101, RequestId: "r2", Content: "curl", Ip: "1.2.3.40", Other: ua("curl/8_7 100% ext")},
+				{UserId: userId, Username: "u", Type: LogTypeError, CreatedAt: 102, RequestId: "r3", Content: "error", Ip: "1.2.3.4", Other: ""},
+				{UserId: userId, Username: "u", Type: LogTypeConsume, CompletionTokens: 9, CreatedAt: 103, RequestId: "r4", Content: "no-ua", Other: `{"model":"claude-cli"}`},
+				{UserId: userId, Username: "u", Type: LogTypeTopup, CreatedAt: 104, Content: "topup", Other: "not json"},
+			}
+			for i := range rows {
+				require.NoError(t, LOG_DB.Create(&rows[i]).Error)
+			}
+			contents := func(logs []*Log) []string {
+				result := make([]string, 0, len(logs))
+				for _, log := range logs {
+					result = append(result, log.Content)
+				}
+				return result
+			}
+			for _, tc := range []struct {
+				name   string
+				filter LogSearchFilter
+				want   []string
+			}{
+				{"IP matches exactly, not by prefix", LogSearchFilter{IP: " 1.2.3.4 "}, []string{"error", "claude"}},
+				{"IP takes no wildcard", LogSearchFilter{IP: "1.2.3.%"}, []string{}},
+				{"UA matches a part in any case", LogSearchFilter{UserAgent: "CLAUDE-cli"}, []string{"claude"}},
+				{"UA ignores other metadata", LogSearchFilter{UserAgent: "curl-model"}, []string{}},
+				{"UA wildcards are literal", LogSearchFilter{UserAgent: "8_7 100%"}, []string{"curl"}},
+				{"UA underscore is not a wildcard", LogSearchFilter{UserAgent: "claude_cli"}, []string{}},
+				{"zero output covers consume and error", LogSearchFilter{Output: LogZeroFilterZero}, []string{"error", "curl"}},
+				{"non-zero output", LogSearchFilter{Output: LogZeroFilterNonZero}, []string{"no-ua", "claude"}},
+				{"filters combine", LogSearchFilter{IP: "1.2.3.4", UserAgent: "claude", Output: LogZeroFilterNonZero}, []string{"claude"}},
+			} {
+				userLogs, total, err := GetUserLogs(userId, LogTypeUnknown, 1, 200, "", "", 0, 50, "", "", "", tc.filter, false)
+				require.NoError(t, err, tc.name)
+				assert.Equal(t, tc.want, contents(userLogs), "user: "+tc.name)
+				assert.EqualValues(t, len(tc.want), total, tc.name)
+
+				adminLogs, total, err := GetAllLogs(LogTypeUnknown, 1, 200, "", "", "", 0, 50, 0, "", "", "", tc.filter)
+				require.NoError(t, err, tc.name)
+				assert.Equal(t, tc.want, contents(adminLogs), "admin: "+tc.name)
+				assert.EqualValues(t, len(tc.want), total, tc.name)
+
+				count, err := CountUserLogs(userId, LogTypeUnknown, 1, 200, "", "", "", "", "", tc.filter, false)
+				require.NoError(t, err, tc.name)
+				assert.EqualValues(t, len(tc.want), count, "export: "+tc.name)
+			}
+
+			// Paging keeps the full total.
+			page, total, err := GetAllLogs(LogTypeUnknown, 1, 200, "", "", "", 1, 1, 0, "", "", "", LogSearchFilter{UserAgent: "cl"})
+			require.NoError(t, err)
+			assert.EqualValues(t, 1, total)
+			assert.Empty(t, page)
+			page, total, err = GetAllLogs(LogTypeUnknown, 1, 200, "", "", "", 1, 1, 0, "", "", "", LogSearchFilter{UserAgent: "ext"})
+			require.NoError(t, err)
+			assert.EqualValues(t, 2, total)
+			assert.Equal(t, []string{"claude"}, contents(page))
+		})
+	}
+}
+
+// A User-Agent search has no index to use, so its time range is bounded.
+func TestUserAgentSearchRangeLimit(t *testing.T) {
+	useRetryVisibilityLogDB(t, "sqlite")
+	const day, start = int64(86400), int64(1_700_000_000)
+	admin := func(end int64, username string, filter LogSearchFilter) error {
+		_, _, err := GetAllLogs(LogTypeUnknown, start, end, "", username, "", 0, 10, 0, "", "", "", filter)
+		return err
+	}
+	ua := LogSearchFilter{UserAgent: "curl"}
+	assert.NoError(t, admin(start+day+3600, "", ua), "today's default range ends one hour ahead")
+	assert.Error(t, admin(start+2*day, "", ua))
+	assert.NoError(t, admin(start+7*day, "alice", ua))
+	assert.Error(t, admin(start+7*day, "%ali%", ua), "a fuzzy username does not narrow the scan")
+	assert.NoError(t, admin(start+7*day, "", LogSearchFilter{UserAgent: "curl", IP: "1.1.1.1"}))
+	assert.Error(t, admin(start+9*day, "alice", ua))
+	assert.Error(t, admin(0, "alice", ua), "an open range is unbounded")
+	assert.Error(t, admin(start+day, "", LogSearchFilter{UserAgent: "c"}), "one character matches almost everything")
+	assert.NoError(t, admin(start+90*day, "", LogSearchFilter{IP: "1.1.1.1"}), "IP is indexed")
+
+	_, _, err := GetUserLogs(1, LogTypeUnknown, start, start+7*day, "", "", 0, 10, "", "", "", ua, true)
+	assert.NoError(t, err)
+	_, _, err = GetUserLogs(1, LogTypeUnknown, start, start+9*day, "", "", 0, 10, "", "", "", ua, true)
+	assert.Error(t, err)
 }

@@ -7193,6 +7193,12 @@
     "Spending of you and your members by account, by model, or per day in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Figures are refreshed about every 5 minutes.": "Spending of you and your members by account, by model, or per day in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Figures are refreshed about every 5 minutes.",
     "Cache read tokens": "Cache read tokens",
     "Cache write tokens": "Cache write tokens",
-    "Cache hit rate": "Cache hit rate"
+    "Cache hit rate": "Cache hit rate",
+    "All output tokens": "All output tokens",
+    "Output tokens are 0": "Output tokens are 0",
+    "Output tokens are not 0": "Output tokens are not 0",
+    "IP (exact match)": "IP (exact match)",
+    "UA (contains)": "UA (contains)",
+    "UA": "UA"
   }
 }

@@ -28,6 +28,7 @@ import {
   getUserTaskLogs,
 } from '../api'
 import {
+  LOG_TYPE_ENUM,
   LOG_TYPES,
   DISPLAYABLE_LOG_TYPES,
   TIMING_LOG_TYPES,
@@ -58,6 +59,14 @@ export function isDisplayableLogType(type: number): boolean {
  */
 export function isTimingLogType(type: number): boolean {
   return (TIMING_LOG_TYPES as readonly number[]).includes(type)
+}
+
+/**
+ * Whether a log's IP is the caller's own and may be shown: requests always,
+ * top-ups only to admins. Other types can carry an operator's IP.
+ */
+export function canShowLogIp(type: number, isAdmin: boolean): boolean {
+  return isTimingLogType(type) || (isAdmin && type === LOG_TYPE_ENUM.TOPUP)
 }
 
 /**
@@ -201,6 +210,13 @@ export function buildApiParams(config: {
       : {}),
     ...(searchParams.quota === 'zero' || searchParams.quota === 'nonzero'
       ? { quota_filter: searchParams.quota }
+      : {}),
+    ...(searchParams.output === 'zero' || searchParams.output === 'nonzero'
+      ? { output_filter: searchParams.output }
+      : {}),
+    ...(searchParams.ip ? { ip: String(searchParams.ip).trim() } : {}),
+    ...(searchParams.userAgent
+      ? { user_agent: String(searchParams.userAgent).trim() }
       : {}),
     ...buildTimeRangeParams(searchParams, false),
   }

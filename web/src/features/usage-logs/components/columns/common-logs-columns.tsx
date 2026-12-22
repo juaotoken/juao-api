@@ -58,6 +58,7 @@ import type { UsageLog } from '../../data/schema'
 import {
   formatModelName,
   decodeBillingExprB64,
+  getLogUserAgent,
   getTieredBillingSummary,
   hasAnyCacheTokens,
   parseLogOther,
@@ -65,6 +66,7 @@ import {
   renderAuditContent,
 } from '../../lib/format'
 import {
+  canShowLogIp,
   isDisplayableLogType,
   isTimingLogType,
   getLogTypeConfig,
@@ -825,6 +827,56 @@ export function useCommonLogsColumns(
             />
           )
         },
+      },
+
+      {
+        accessorKey: 'ip',
+        header: t('IP'),
+        cell: function IpCell({ row }) {
+          const { sensitiveVisible } = useUsageLogsContext()
+          const { ip, type } = row.original
+          if (!ip || !canShowLogIp(type, isAdmin)) return null
+          if (!sensitiveVisible) return <span>••••</span>
+          return (
+            <StatusBadge
+              label={ip}
+              copyText={ip}
+              size='sm'
+              showDot={false}
+              variant='neutral'
+              className='font-mono'
+            />
+          )
+        },
+        meta: { label: t('IP') },
+        size: 140,
+      },
+      {
+        id: 'user_agent',
+        header: t('UA'),
+        accessorFn: (row) => getLogUserAgent(parseLogOther(row.other)),
+        cell: ({ row }) => {
+          const userAgent = row.getValue('user_agent') as string
+          if (!userAgent) return null
+          return (
+            <TooltipProvider delay={300}>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <span className='text-muted-foreground block max-w-[200px] truncate' />
+                  }
+                >
+                  {userAgent}
+                </TooltipTrigger>
+                <TooltipContent side='top' className='max-w-sm break-all'>
+                  {userAgent}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )
+        },
+        meta: { label: t('UA') },
+        size: 200,
       },
 
       {

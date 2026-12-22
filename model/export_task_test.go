@@ -81,24 +81,24 @@ func TestGetUserLogsPagePagesByKeyset(t *testing.T) {
 	insertExportLog(t, 6, 2, LogTypeConsume, 1_800_000_100) // 其他用户不可见
 
 	const start, end = 1_799_999_000, 1_800_001_000
-	page1, cur1, err := GetUserLogsPage(1, LogTypeUnknown, start, end, "", "", "", "", "", "", true, LogExportCursor{}, 2)
+	page1, cur1, err := GetUserLogsPage(1, LogTypeUnknown, start, end, "", "", "", "", "", LogSearchFilter{}, true, LogExportCursor{}, 2)
 	require.NoError(t, err)
 	require.Len(t, page1, 2)
 	assert.Equal(t, 5, page1[0].Id)
 	assert.Equal(t, 4, page1[1].Id)
 
-	page2, cur2, err := GetUserLogsPage(1, LogTypeUnknown, start, end, "", "", "", "", "", "", true, cur1, 2)
+	page2, cur2, err := GetUserLogsPage(1, LogTypeUnknown, start, end, "", "", "", "", "", LogSearchFilter{}, true, cur1, 2)
 	require.NoError(t, err)
 	require.Len(t, page2, 2)
 	assert.Equal(t, 3, page2[0].Id)
 	assert.Equal(t, 2, page2[1].Id)
 
-	page3, _, err := GetUserLogsPage(1, LogTypeUnknown, start, end, "", "", "", "", "", "", true, cur2, 2)
+	page3, _, err := GetUserLogsPage(1, LogTypeUnknown, start, end, "", "", "", "", "", LogSearchFilter{}, true, cur2, 2)
 	require.NoError(t, err)
 	require.Len(t, page3, 1)
 	assert.Equal(t, 1, page3[0].Id)
 
-	total, err := CountUserLogs(1, LogTypeUnknown, start, end, "", "", "", "", "", "", true)
+	total, err := CountUserLogs(1, LogTypeUnknown, start, end, "", "", "", "", "", LogSearchFilter{}, true)
 	require.NoError(t, err)
 	assert.Equal(t, int64(5), total)
 }
@@ -110,20 +110,20 @@ func TestCountUserLogsAppliesSameFiltersAsList(t *testing.T) {
 	insertExportLog(t, 3, 1, LogTypeError, 1_800_000_003)
 
 	const start, end = 1_799_999_000, 1_800_001_000
-	all, err := CountUserLogs(1, LogTypeUnknown, start, end, "", "", "", "", "", "", true)
+	all, err := CountUserLogs(1, LogTypeUnknown, start, end, "", "", "", "", "", LogSearchFilter{}, true)
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), all)
 
-	errorsOnly, err := CountUserLogs(1, LogTypeError, start, end, "", "", "", "", "", "", true)
+	errorsOnly, err := CountUserLogs(1, LogTypeError, start, end, "", "", "", "", "", LogSearchFilter{}, true)
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), errorsOnly)
 
 	// 零额度过滤会把集合限定到消费/错误日志，再按 quota = 0 过滤。
-	zeroQuota, err := CountUserLogs(1, LogTypeUnknown, start, end, "", "", "", "", "", LogQuotaFilterZero, true)
+	zeroQuota, err := CountUserLogs(1, LogTypeUnknown, start, end, "", "", "", "", "", LogSearchFilter{Quota: LogZeroFilterZero}, true)
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), zeroQuota)
 
-	nonZeroQuota, err := CountUserLogs(1, LogTypeUnknown, start, end, "", "", "", "", "", LogQuotaFilterNonZero, true)
+	nonZeroQuota, err := CountUserLogs(1, LogTypeUnknown, start, end, "", "", "", "", "", LogSearchFilter{Quota: LogZeroFilterNonZero}, true)
 	require.NoError(t, err)
 	assert.Equal(t, int64(0), nonZeroQuota)
 }

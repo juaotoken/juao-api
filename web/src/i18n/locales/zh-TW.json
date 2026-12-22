@@ -7193,6 +7193,12 @@
     "Spending of you and your members by account, by model, or per day in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Figures are refreshed about every 5 minutes.": "按帳號、按模型或按日（北京時間）檢視你和成員的消費。不顯示成員的 API 金鑰、請求內容、IP 和日誌明細。資料約每 5 分鐘更新一次。",
     "Cache read tokens": "快取讀取 token",
     "Cache write tokens": "快取寫入 token",
-    "Cache hit rate": "快取命中率"
+    "Cache hit rate": "快取命中率",
+    "All output tokens": "全部輸出",
+    "Output tokens are 0": "輸出為 0",
+    "Output tokens are not 0": "輸出非 0",
+    "IP (exact match)": "IP（精確比對）",
+    "UA (contains)": "UA（模糊比對）",
+    "UA": "UA"
   }
 }

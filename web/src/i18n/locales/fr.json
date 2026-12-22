@@ -7145,6 +7145,12 @@
     "Spending of you and your members by account, by model, or per day in Beijing time. Members’ API keys, request content, IPs and log details are not shown. Figures are refreshed about every 5 minutes.": "Dépenses de vous et de vos membres par compte, par modèle ou par jour (heure de Pékin). Les clés API, contenus des requêtes, IP et journaux des membres ne sont pas affichés. Données actualisées environ toutes les 5 minutes.",
     "Cache read tokens": "Jetons lus en cache",
     "Cache write tokens": "Jetons écrits en cache",
-    "Cache hit rate": "Taux de succès du cache"
+    "Cache hit rate": "Taux de succès du cache",
+    "All output tokens": "Tous les tokens de sortie",
+    "Output tokens are 0": "Tokens de sortie égaux à 0",
+    "Output tokens are not 0": "Tokens de sortie différents de 0",
+    "IP (exact match)": "IP (correspondance exacte)",
+    "UA (contains)": "UA (contient)",
+    "UA": "UA"
   }
 }

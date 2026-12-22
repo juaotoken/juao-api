@@ -104,7 +104,7 @@ func parseUsageLogType(raw string) (int, error) {
 }
 
 func validateUsageQuotaFilter(value string) error {
-	if value == "" || value == model.LogQuotaFilterZero || value == model.LogQuotaFilterNonZero {
+	if value == "" || value == model.LogZeroFilterZero || value == model.LogZeroFilterNonZero {
 		return nil
 	}
 	return errors.New("quota_filter 只能是 zero 或 nonzero")
@@ -306,7 +306,7 @@ func GetUsageLogs(c *gin.Context) {
 	}
 	logs, next, err := model.GetUserLogsPage(c.GetInt("id"), logType, start, end, modelName,
 		c.Query("token_name"), c.Query("group"), c.Query("request_id"), c.Query("upstream_request_id"),
-		quotaFilter, true, cursor, limit+1)
+		model.LogSearchFilter{Quota: quotaFilter}, true, cursor, limit+1)
 	if err != nil {
 		usageAPIFail(c, http.StatusInternalServerError, err.Error())
 		return

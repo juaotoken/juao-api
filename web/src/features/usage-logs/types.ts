@@ -56,6 +56,12 @@ export interface CommonLogFilters extends CommonFilters {
   requestId?: string
   upstreamRequestId?: string
   quota?: LogQuotaFilter
+  /** Output tokens equal to 0 or not; same type rules as `quota`. */
+  output?: LogQuotaFilter
+  /** Client IP, matched exactly. */
+  ip?: string
+  /** Part of the client User-Agent, case-insensitive. */
+  userAgent?: string
 }
 
 /**
@@ -484,6 +490,9 @@ export interface GetLogsParams {
   request_id?: string
   upstream_request_id?: string
   quota_filter?: LogQuotaFilter
+  output_filter?: LogQuotaFilter
+  ip?: string
+  user_agent?: string
 }
 
 export interface GetLogsResponse {

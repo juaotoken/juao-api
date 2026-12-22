@@ -32,7 +32,7 @@ import dayjs from '@/lib/dayjs'
 import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
 
 import type { UsageLog } from '../data/schema'
-import { formatModelName, parseLogOther } from '../lib/format'
+import { formatModelName, getLogUserAgent, parseLogOther } from '../lib/format'
 import {
   getLogTypeConfig,
   isDisplayableLogType,
@@ -50,6 +50,8 @@ type FieldName =
   | 'token'
   | 'group'
   | 'time'
+  | 'ip'
+  | 'userAgent'
 type LogField = {
   label: string
   value: string
@@ -70,6 +72,7 @@ export function CommonLogMobileCard<TData>(props: {
   const displayable = isDisplayableLogType(log.type)
   const timing = isTimingLogType(log.type)
   const model = formatModelName(log)
+  const userAgent = getLogUserAgent(other)
   const config = getLogTypeConfig(log.type)
   const group = log.group || other?.group || ''
   const groupRatio =
@@ -116,13 +119,31 @@ export function CommonLogMobileCard<TData>(props: {
       visible: displayable && props.cells.has('token_name') && !!group,
       sensitive: true,
     },
+    ip: {
+      label: t('IP'),
+      value: log.ip,
+      visible: props.cells.has('ip') && !!log.ip && timing,
+      sensitive: true,
+    },
+    userAgent: {
+      label: t('UA'),
+      value: userAgent,
+      visible: props.cells.has('user_agent') && !!userAgent,
+    },
   }
   const selected = selectedField ? fields[selectedField] : undefined
   const activeField =
     selected?.visible && (!selected.sensitive || context.sensitiveVisible)
       ? selected
       : undefined
-  const metadata: FieldName[] = ['user', 'channel', 'token', 'group']
+  const metadata: FieldName[] = [
+    'user',
+    'channel',
+    'token',
+    'group',
+    'ip',
+    'userAgent',
+  ]
   const visibleMetadata = metadata.filter((id) => fields[id].visible)
   const costCell = props.cells.get('quota')
   const contentCell = props.cells.get('content')
@@ -262,7 +283,7 @@ export function CommonLogMobileCard<TData>(props: {
                     field.label
                   )}
                 </span>
-                {context.sensitiveVisible ? (
+                {context.sensitiveVisible || !field.sensitive ? (
                   <Button
                     variant='ghost'
                     aria-label={`${field.label}: ${field.value}`}

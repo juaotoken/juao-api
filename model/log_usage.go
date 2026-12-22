@@ -160,7 +160,7 @@ func AggregateUserLogs(query UsageReportQuery) ([]UsageReportRow, error) {
 		return nil, fmt.Errorf("invalid bucket width %d", query.BucketWidth)
 	}
 	tx, err := applyUserLogConditions(LOG_DB, query.UserID, query.LogType, query.Start, query.End,
-		"", "", "", "", "", "", true)
+		"", "", "", "", "", LogSearchFilter{}, true)
 	if err != nil {
 		return nil, err
 	}
