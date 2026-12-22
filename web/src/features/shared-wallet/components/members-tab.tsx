@@ -78,7 +78,7 @@ export function MembersTab() {
     {
       id: 'actions',
       header: '',
-      className: pinnedClassName('actions', 'header'),
+      className: pinnedClassName('actions', 'cell'),
       cellClassName: pinnedClassName('actions', 'cell'),
       cell: (m) => (
         <Button size='sm' variant='outline' onClick={() => setEditing(m)}>
