@@ -2,6 +2,7 @@ package volcvideo
 
 import (
 	"bytes"
+	"encoding/json"
 	"math"
 	"strconv"
 
@@ -64,7 +65,11 @@ type pollNestedMetadata struct {
 	Ratio      string     `json:"ratio"`
 	CreatedAt  tokenCount `json:"created_at"`
 	UpdatedAt  tokenCount `json:"updated_at"`
-	Content    struct {
+	// Kept raw: they are only passed on, and an odd value must not fail the
+	// poll that bills the task.
+	Seed          json.RawMessage `json:"seed"`
+	GenerateAudio json.RawMessage `json:"generate_audio"`
+	Content       struct {
 		LastFrameURL string `json:"last_frame_url"`
 	} `json:"content"`
 }

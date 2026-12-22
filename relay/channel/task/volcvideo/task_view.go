@@ -23,6 +23,8 @@ type taskSnapshot struct {
 	Duration       tokenCount `json:"duration"`
 	VideoCreatedAt tokenCount `json:"video_created_at"`
 	VideoUpdatedAt tokenCount `json:"video_updated_at"`
+	Seed           *int64     `json:"seed"`
+	GenerateAudio  *bool      `json:"generate_audio"`
 
 	Content struct {
 		VideoURL     string `json:"video_url"`

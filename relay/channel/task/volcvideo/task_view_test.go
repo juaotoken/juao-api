@@ -3,6 +3,7 @@ package volcvideo
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -93,6 +94,17 @@ func TestArkObjectMatchesAcrossFamilies(t *testing.T) {
 	assert.Equal(t, map[string]any{"video_url": "https://x/v.mp4", "last_frame_url": "https://x/f.png"}, dreamina["content"])
 	doubao["model"] = dreamina["model"]
 	assert.Equal(t, doubao, dreamina)
+}
+
+// dengjia generates without sound unless asked and reports the seed it used;
+// Ark's defaults must not hide that.
+func TestArkObjectReportsWhatDengjiaGenerated(t *testing.T) {
+	body := strings.Replace(dengjiaPollBody, `"ratio":"16:9"`, `"ratio":"16:9","generate_audio":false,"seed":53157`, 1)
+	task := polledTask(t, FormatSLS, "dreamina-seedance-2-5-260628-max", body)
+	object := ArkTaskObject(task)
+	assert.Equal(t, false, object["generate_audio"])
+	assert.Equal(t, int64(53157), object["seed"])
+	assert.NotContains(t, taskDataView(t, task), "seed", "the /v1 shape stays the same")
 }
 
 // Tasks stored before these fields were kept are completed from what the

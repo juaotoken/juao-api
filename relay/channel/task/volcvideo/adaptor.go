@@ -628,6 +628,12 @@ func (a *Adaptor) SanitizeTaskDataForTask(task *model.Task, body []byte) []byte 
 			if _, present := sanitized["video_updated_at"]; !present && metadata.UpdatedAt > 0 {
 				sanitized["video_updated_at"] = metadata.UpdatedAt
 			}
+			if common.GetJsonType(metadata.Seed) == "number" {
+				sanitized["seed"] = metadata.Seed
+			}
+			if common.GetJsonType(metadata.GenerateAudio) == "boolean" {
+				sanitized["generate_audio"] = metadata.GenerateAudio
+			}
 			if _, present := sanitized["resolution"]; !present && metadata.Resolution != "" {
 				sanitized["resolution"] = metadata.Resolution
 			}

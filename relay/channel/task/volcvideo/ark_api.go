@@ -199,6 +199,12 @@ func ArkTaskObject(task *model.Task) map[string]any {
 func derivedArkObject(task *model.Task) map[string]any {
 	snapshot := readTaskSnapshot(task)
 	request := taskArkRequest(task)
+	if snapshot.Seed != nil {
+		request.Seed = snapshot.Seed
+	}
+	if snapshot.GenerateAudio != nil {
+		request.GenerateAudio = snapshot.GenerateAudio
+	}
 
 	createdAt := task.SubmitTime
 	if createdAt == 0 {
