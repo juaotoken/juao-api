@@ -607,14 +607,27 @@ func (a *Adaptor) SanitizeTaskDataForTask(task *model.Task, body []byte) []byte 
 			sanitized[key] = value
 		}
 	}
-	// A resale gateway reports the delivered video parameters on the nested
-	// vendor task. They describe the video our user received, so flatten them
-	// onto the snapshot; the gateway's own account and billing fields stay
+	// A resale gateway reports the delivered video parameters and the billed
+	// tokens on the nested vendor task. They describe the video our user
+	// received, so flatten them onto the snapshot; the gateway's own account and billing fields stay
 	// dropped by the allowlist above.
 	var typed pollEnvelope
 	if common.Unmarshal(body, &typed) == nil {
-		if task := typed.Data.nestedTask(); task != nil {
-			metadata := task.Metadata
+		if nested := typed.Data.nestedTask(); nested != nil {
+			metadata := nested.Metadata
+			typed.Data.normalize()
+			if _, present := sanitized["total_tokens"]; !present && typed.Data.TotalTokens > 0 {
+				sanitized["total_tokens"] = typed.Data.TotalTokens
+			}
+			if _, present := sanitized["last_frame_url"]; !present && metadata.Content.LastFrameURL != "" {
+				sanitized["last_frame_url"] = metadata.Content.LastFrameURL
+			}
+			if _, present := sanitized["video_created_at"]; !present && metadata.CreatedAt > 0 {
+				sanitized["video_created_at"] = metadata.CreatedAt
+			}
+			if _, present := sanitized["video_updated_at"]; !present && metadata.UpdatedAt > 0 {
+				sanitized["video_updated_at"] = metadata.UpdatedAt
+			}
 			if _, present := sanitized["resolution"]; !present && metadata.Resolution != "" {
 				sanitized["resolution"] = metadata.Resolution
 			}

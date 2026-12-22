@@ -62,6 +62,11 @@ type pollNestedMetadata struct {
 	Resolution string     `json:"resolution"`
 	Duration   tokenCount `json:"duration"`
 	Ratio      string     `json:"ratio"`
+	CreatedAt  tokenCount `json:"created_at"`
+	UpdatedAt  tokenCount `json:"updated_at"`
+	Content    struct {
+		LastFrameURL string `json:"last_frame_url"`
+	} `json:"content"`
 }
 
 type pollNestedUsage struct {

@@ -29,9 +29,10 @@ const (
 	arkDefaultExecutionExpiresAfter = 172800
 )
 
-// arkRequest is what the client asked for, recorded at submit so the Ark view
+// arkRequest is what the client asked for, recorded at submit so the task views
 // can report it when the upstream does not echo it back.
 type arkRequest struct {
+	Prompt                string `json:"prompt,omitempty"`
 	Resolution            string `json:"resolution,omitempty"`
 	Ratio                 string `json:"ratio,omitempty"`
 	Duration              *int   `json:"duration,omitempty"`
@@ -50,7 +51,7 @@ func arkRequestFrom(body map[string]any) *arkRequest {
 	if body == nil {
 		return nil
 	}
-	request := &arkRequest{}
+	request := &arkRequest{Prompt: requestPrompt(body)}
 	text := func(key string) string {
 		value, _ := body[key].(string)
 		return strings.TrimSpace(value)
@@ -86,6 +87,19 @@ func arkRequestFrom(body map[string]any) *arkRequest {
 	request.ExecutionExpiresAfter = integer("execution_expires_after")
 	request.Priority = integer("priority")
 	return request
+}
+
+// requestPrompt joins the text items of the content array.
+func requestPrompt(body map[string]any) string {
+	content, _ := body["content"].([]any)
+	var texts []string
+	for _, item := range content {
+		part, _ := item.(map[string]any)
+		if text, _ := part["text"].(string); strings.TrimSpace(text) != "" {
+			texts = append(texts, strings.TrimSpace(text))
+		}
+	}
+	return strings.Join(texts, "\n")
 }
 
 // taskArkRequest reads the request recorded at submit; tasks submitted before
@@ -183,17 +197,7 @@ func ArkTaskObject(task *model.Task) map[string]any {
 // not speak Ark, from the stored poll snapshot, the recorded request and
 // Ark's defaults.
 func derivedArkObject(task *model.Task) map[string]any {
-	var snapshot struct {
-		ResultURL    string     `json:"result_url"`
-		LastFrameURL string     `json:"last_frame_url"`
-		TotalTokens  tokenCount `json:"total_tokens"`
-		Resolution   string     `json:"resolution"`
-		Ratio        string     `json:"ratio"`
-		Duration     tokenCount `json:"duration"`
-	}
-	if len(task.Data) > 0 {
-		_ = common.Unmarshal(task.Data, &snapshot)
-	}
+	snapshot := readTaskSnapshot(task)
 	request := taskArkRequest(task)
 
 	createdAt := task.SubmitTime
@@ -210,7 +214,7 @@ func derivedArkObject(task *model.Task) map[string]any {
 		"updated_at": max(updatedAt, createdAt),
 		"usage":      map[string]any{},
 	}
-	if tokens := snapshot.TotalTokens.Int(); tokens > 0 {
+	if tokens := taskTotalTokens(task, snapshot); tokens > 0 {
 		object["usage"] = map[string]any{"completion_tokens": tokens, "total_tokens": tokens}
 	}
 	if snapshot.LastFrameURL != "" {
