@@ -24,6 +24,8 @@ type taskSnapshot struct {
 	Duration       tokenCount `json:"duration"`
 	VideoCreatedAt tokenCount `json:"video_created_at"`
 	VideoUpdatedAt tokenCount `json:"video_updated_at"`
+	CreatedAt      tokenCount `json:"created_at"`
+	UpdatedAt      tokenCount `json:"updated_at"`
 	Seed           *int64     `json:"seed"`
 	GenerateAudio  *bool      `json:"generate_audio"`
 
@@ -63,25 +65,40 @@ func taskTotalTokens(task *model.Task, snapshot taskSnapshot) int {
 	return 0
 }
 
+// taskVideoURL is the delivered video: the link the host settled on (the
+// permanent copy when the video was archived), else the upstream's. Anything
+// but an http link is dropped: dengjia repeats the error text there on failure.
+func taskVideoURL(task *model.Task, snapshot taskSnapshot) string {
+	candidates := []string{snapshot.ResultURL, snapshot.Content.VideoURL}
+	if task.Status == model.TaskStatusSuccess {
+		candidates = append([]string{task.PrivateData.ResultURL}, candidates...)
+	}
+	for _, candidate := range candidates {
+		if strings.HasPrefix(candidate, "http") {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// PromptAndVideoURL returns what the task was asked for and the video it
+// delivered, for the administrators' task log.
+func PromptAndVideoURL(task *model.Task) (prompt, videoURL string) {
+	snapshot := readTaskSnapshot(task)
+	return firstText(snapshot.Description, taskArkRequest(task).Prompt), taskVideoURL(task, snapshot)
+}
+
 // TaskDataView is the "data" object clients read on GET
 // /v1/video/generations/{id} and in its callback. Upstreams report different
 // fields in different places; this renders one shape for all of them, with
 // every field always present ("" or 0 when unknown). status uses Ark's official
 // vocabulary (succeeded, failed, ...); the enclosing response keeps the
-// gateway's own (SUCCESS, FAILURE, ...), which clients poll on. An Ark-protocol task
-// additionally keeps the official Ark fields its clients already read.
+// gateway's own (SUCCESS, FAILURE, ...), which clients poll on. An Ark-protocol
+// task additionally keeps the official Ark fields its clients already read.
 func TaskDataView(task *model.Task) json.RawMessage {
 	snapshot := readTaskSnapshot(task)
 	request := taskArkRequest(task)
 
-	resultURL := firstText(snapshot.ResultURL, snapshot.Content.VideoURL)
-	if task.Status == model.TaskStatusSuccess {
-		resultURL = firstText(resultURL, task.PrivateData.ResultURL)
-	}
-	if !strings.HasPrefix(resultURL, "http") {
-		// dengjia repeats the error text here on failure.
-		resultURL = ""
-	}
 	failReason := snapshot.FailReason
 	if task.Status == model.TaskStatusFailure {
 		failReason = firstText(failReason, task.FailReason)
@@ -89,6 +106,9 @@ func TaskDataView(task *model.Task) json.RawMessage {
 	duration := snapshot.Duration.Int()
 	if duration == 0 && request.Duration != nil {
 		duration = max(*request.Duration, 0)
+	}
+	if isArkTask(task) {
+		snapshot.VideoCreatedAt, snapshot.VideoUpdatedAt = snapshot.CreatedAt, snapshot.UpdatedAt
 	}
 	createdAt := int64(snapshot.VideoCreatedAt)
 	if createdAt == 0 {
@@ -114,7 +134,7 @@ func TaskDataView(task *model.Task) json.RawMessage {
 		"progress":         task.Progress,
 		"model":            firstText(snapshot.Model, task.Properties.OriginModelName),
 		"description":      firstText(snapshot.Description, request.Prompt),
-		"result_url":       resultURL,
+		"result_url":       taskVideoURL(task, snapshot),
 		"last_frame_url":   firstText(snapshot.LastFrameURL, snapshot.Content.LastFrameURL),
 		"fail_reason":      failReason,
 		"total_tokens":     taskTotalTokens(task, snapshot),

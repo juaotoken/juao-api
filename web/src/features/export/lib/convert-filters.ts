@@ -46,6 +46,5 @@ export function convertToExportFilters(
     quota_filter: filters.quota,
     output_filter: filters.output,
     ip: filters.ip,
-    user_agent: filters.userAgent,
   }
 }

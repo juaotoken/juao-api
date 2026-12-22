@@ -7150,7 +7150,8 @@
     "Output tokens are 0": "Token đầu ra bằng 0",
     "Output tokens are not 0": "Token đầu ra khác 0",
     "IP (exact match)": "IP (khớp chính xác)",
-    "UA (contains)": "UA (chứa)",
-    "UA": "UA"
+    "UA": "UA",
+    "Prompt text": "Nội dung prompt",
+    "Video URL": "URL video"
   }
 }

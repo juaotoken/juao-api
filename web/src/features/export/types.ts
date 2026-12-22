@@ -28,7 +28,6 @@ export interface ExportFilters {
   quota_filter?: string
   output_filter?: string
   ip?: string
-  user_agent?: string
 }
 
 export interface ListExportTasksParams {

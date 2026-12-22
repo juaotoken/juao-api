@@ -60,8 +60,6 @@ export interface CommonLogFilters extends CommonFilters {
   output?: LogQuotaFilter
   /** Client IP, matched exactly. */
   ip?: string
-  /** Part of the client User-Agent, case-insensitive. */
-  userAgent?: string
 }
 
 /**
@@ -396,6 +394,9 @@ export interface TaskLog {
     request_path?: string
     user_agent?: string
     task_plugin?: TaskPluginInfo
+    // Volcengine Video tasks only
+    prompt?: string
+    video_url?: string
   }
   root_info?: {
     task_plugin?: TaskPluginRuntimeInfo
@@ -492,7 +493,6 @@ export interface GetLogsParams {
   quota_filter?: LogQuotaFilter
   output_filter?: LogQuotaFilter
   ip?: string
-  user_agent?: string
 }
 
 export interface GetLogsResponse {

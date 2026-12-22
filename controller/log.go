@@ -12,10 +12,9 @@ import (
 
 func logSearchFilterFromQuery(c *gin.Context) model.LogSearchFilter {
 	return model.LogSearchFilter{
-		Quota:     c.Query("quota_filter"),
-		Output:    c.Query("output_filter"),
-		IP:        c.Query("ip"),
-		UserAgent: c.Query("user_agent"),
+		Quota:  c.Query("quota_filter"),
+		Output: c.Query("output_filter"),
+		IP:     c.Query("ip"),
 	}
 }
 

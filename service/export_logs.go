@@ -60,11 +60,10 @@ type LogExportFilters struct {
 	QuotaFilter       string `json:"quota_filter"`
 	OutputFilter      string `json:"output_filter"`
 	IP                string `json:"ip"`
-	UserAgent         string `json:"user_agent"`
 }
 
 func (f LogExportFilters) searchFilter() model.LogSearchFilter {
-	return model.LogSearchFilter{Quota: f.QuotaFilter, Output: f.OutputFilter, IP: f.IP, UserAgent: f.UserAgent}
+	return model.LogSearchFilter{Quota: f.QuotaFilter, Output: f.OutputFilter, IP: f.IP}
 }
 
 // LogExportDownloadTTL is how long a presigned download link stays valid.

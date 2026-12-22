@@ -34,7 +34,7 @@ const (
 func polledTask(t *testing.T, format, modelName, body string) *model.Task {
 	t.Helper()
 	task := &model.Task{TaskID: "task_public", Platform: "500", Status: model.TaskStatusSuccess, Progress: "100%",
-		SubmitTime: 1000, FinishTime: 1100, UpdatedAt: 1200}
+		SubmitTime: 990, FinishTime: 1190, UpdatedAt: 1200}
 	task.Properties.OriginModelName = modelName
 	task.PrivateData.ResultURL = "https://x/v.mp4"
 	state, err := common.Marshal(pluginState{Format: format, Request: arkRequestFrom(map[string]any{
@@ -81,6 +81,12 @@ func TestTaskDataViewIsTheSameForEveryUpstream(t *testing.T) {
 				return
 			}
 			delete(got, "model")
+			if tc.format == FormatOpenAIVideo {
+				// tokease reports no times; the gateway's own stand in.
+				assert.EqualValues(t, 990, got["video_created_at"])
+				assert.EqualValues(t, 1190, got["video_updated_at"])
+				got["video_created_at"], got["video_updated_at"] = want["video_created_at"], want["video_updated_at"]
+			}
 			assert.Equal(t, want, got)
 		})
 	}
@@ -123,6 +129,34 @@ func TestTaskDataViewOfAnEarlierDreaminaTask(t *testing.T) {
 	assert.EqualValues(t, 1000, got["video_created_at"])
 	assert.EqualValues(t, 1100, got["video_updated_at"])
 	assert.Equal(t, map[string]any{"completion_tokens": 240587, "total_tokens": 240587}, ArkTaskObject(task)["usage"])
+}
+
+// An outer field that is present but empty is as missing as an absent one.
+func TestTaskDataViewReadsNestedValuesBehindEmptyOuterOnes(t *testing.T) {
+	body := strings.Replace(dengjiaPollBody, `"quota":7298086`, `"total_tokens":0,"last_frame_url":"","resolution":"","duration":0,"ratio":""`, 1)
+	got := taskDataView(t, polledTask(t, FormatSLS, "dreamina-seedance-2-5-260628-max", body))
+	assert.EqualValues(t, 48437, got["total_tokens"])
+	assert.Equal(t, "https://x/f.png", got["last_frame_url"])
+	assert.Equal(t, "480p", got["resolution"])
+	assert.EqualValues(t, 5, got["duration"])
+	assert.Equal(t, "16:9", got["ratio"])
+}
+
+func TestTaskDataViewPrefersTheArchivedVideo(t *testing.T) {
+	task := polledTask(t, FormatArk, "dreamina-seedance-2-5-260628-max", arkPollBody)
+	task.PrivateData.ResultURL = "https://oss/permanent.mp4"
+	assert.Equal(t, "https://oss/permanent.mp4", taskDataView(t, task)["result_url"])
+}
+
+func TestPromptAndVideoURL(t *testing.T) {
+	prompt, url := PromptAndVideoURL(polledTask(t, FormatSLS, "dreamina-seedance-2-5-260628-max", dengjiaPollBody))
+	assert.Equal(t, "a cat", prompt)
+	assert.Equal(t, "https://x/v.mp4", url)
+
+	failed := &model.Task{Status: model.TaskStatusFailure, FailReason: "audio is too short", Data: []byte(`{"description":"a dog","result_url":"audio is too short"}`)}
+	prompt, url = PromptAndVideoURL(failed)
+	assert.Equal(t, "a dog", prompt)
+	assert.Empty(t, url)
 }
 
 func TestTaskDataViewOfUnfinishedAndFailedTasks(t *testing.T) {

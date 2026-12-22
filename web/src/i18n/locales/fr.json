@@ -7150,7 +7150,8 @@
     "Output tokens are 0": "Tokens de sortie égaux à 0",
     "Output tokens are not 0": "Tokens de sortie différents de 0",
     "IP (exact match)": "IP (correspondance exacte)",
-    "UA (contains)": "UA (contient)",
-    "UA": "UA"
+    "UA": "UA",
+    "Prompt text": "Texte du prompt",
+    "Video URL": "URL de la vidéo"
   }
 }

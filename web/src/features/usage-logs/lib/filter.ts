@@ -61,7 +61,6 @@ export function buildSearchParams(
         ...(commonFilters.quota && { quota: commonFilters.quota }),
         ...(commonFilters.output && { output: commonFilters.output }),
         ...(commonFilters.ip && { ip: commonFilters.ip }),
-        ...(commonFilters.userAgent && { userAgent: commonFilters.userAgent }),
       }
     }
     case 'drawing': {

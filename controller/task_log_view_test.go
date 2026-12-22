@@ -1,11 +1,14 @@
 package controller
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -182,4 +185,42 @@ func TestTaskLogDTOExposesUserAgentOnlyToAdmins(t *testing.T) {
 	adminView := tasksToDto([]*model.Task{task}, false, common.RoleAdminUser)[0]
 	require.NotNil(t, adminView.AdminInfo)
 	assert.Equal(t, "seedance-cli/2.0", adminView.AdminInfo.UserAgent)
+}
+
+// Prompts and video links are for administrators only; the users' own list
+// carries neither, and neither list returns the stored data.
+func TestTaskListsShowPromptAndVideoToAdministratorsOnly(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Task{}))
+	tasks := []*model.Task{
+		{TaskID: "task_sls", UserId: 7, Platform: "500", Status: model.TaskStatusSuccess, Data: []byte(`{"description":"a secret cat","result_url":"https://video.example/a.mp4"}`),
+			PrivateData: model.TaskPrivateData{ResultURL: "https://video.example/a.mp4"}},
+		{TaskID: "task_dreamina", UserId: 7, Platform: "500", Status: model.TaskStatusSuccess, Data: []byte(`{"result_url":"https://video.example/b.mp4"}`),
+			PrivateData: model.TaskPrivateData{ResultURL: "https://oss.example/b.mp4", PluginState: []byte(`{"format":"sls","request":{"prompt":"a secret dog"}}`)}},
+	}
+	for _, task := range tasks {
+		require.NoError(t, db.Create(task).Error)
+	}
+	list := func(handler gin.HandlerFunc, role int) string {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/task?p=1&page_size=10", nil)
+		c.Set("id", 7)
+		c.Set("role", role)
+		handler(c)
+		require.Contains(t, recorder.Body.String(), "task_sls")
+		return recorder.Body.String()
+	}
+
+	admin := list(GetAllTask, common.RoleAdminUser)
+	for _, want := range []string{"a secret cat", "https://video.example/a.mp4", "a secret dog", "https://oss.example/b.mp4"} {
+		assert.Contains(t, admin, want)
+	}
+	assert.NotContains(t, admin, "https://video.example/b.mp4", "the archived copy replaces the upstream link")
+
+	for _, role := range []int{common.RoleCommonUser, common.RoleAdminUser} {
+		user := list(GetUserTask, role)
+		assert.NotContains(t, user, "secret")
+		assert.NotContains(t, user, ".example/")
+	}
 }

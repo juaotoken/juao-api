@@ -96,6 +96,9 @@ type TaskAdminInfo struct {
 	// log's admin_info section is stripped for non-admin viewers.
 	UserAgent  string          `json:"user_agent,omitempty"`
 	TaskPlugin *TaskPluginInfo `json:"task_plugin,omitempty"`
+	// Prompt and VideoURL of a Volcengine Video task.
+	Prompt   string `json:"prompt,omitempty"`
+	VideoURL string `json:"video_url,omitempty"`
 }
 
 type TaskRootInfo struct {

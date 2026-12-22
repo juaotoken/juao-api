@@ -48,7 +48,6 @@ const usageLogsSearchSchema = z.object({
   quota: z.enum(['zero', 'nonzero']).optional().catch(undefined),
   output: z.enum(['zero', 'nonzero']).optional().catch(undefined),
   ip: z.string().optional().catch(''),
-  userAgent: z.string().optional().catch(''),
   startTime: z.number().optional(),
   endTime: z.number().optional(),
 })

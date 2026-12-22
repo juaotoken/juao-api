@@ -514,7 +514,7 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 	// 通用 TaskDto 格式
 	respBody, err = common.Marshal(dto.TaskResponse[any]{
 		Code: "success",
-		Data: TaskModel2Dto(originTask),
+		Data: TaskModel2APIDto(originTask),
 	})
 	if err != nil {
 		taskResp = service.TaskErrorWrapper(err, "marshal_response_failed", http.StatusInternalServerError)
@@ -665,15 +665,24 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Username:   task.Username,
 		Data:       task.Data,
 	}
-	if result.Platform == strconv.Itoa(constant.ChannelTypeVolcVideo) {
-		result.Data = volcvideo.TaskDataView(task)
-	}
 	if cost := task.PrivateData.CostSummary; cost != nil {
 		result.Cost = &dto.TaskCost{
 			OriginalQuota: cost.OriginalQuota,
 			Discount:      cost.Discount,
 			ConsumedQuota: cost.ConsumedQuota,
 		}
+	}
+	return result
+}
+
+// TaskModel2APIDto is the task a client reads on the relay API (query, list and
+// callback). Volcengine Video tasks are rendered in one shape whichever
+// upstream served them. The dashboard task lists use TaskModel2Dto instead:
+// they never load or return the stored data.
+func TaskModel2APIDto(task *model.Task) *dto.TaskDto {
+	result := TaskModel2Dto(task)
+	if task.Platform == constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeVolcVideo)) {
+		result.Data = volcvideo.TaskDataView(task)
 	}
 	return result
 }

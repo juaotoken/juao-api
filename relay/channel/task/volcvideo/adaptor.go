@@ -609,39 +609,29 @@ func (a *Adaptor) SanitizeTaskDataForTask(task *model.Task, body []byte) []byte 
 	}
 	// A resale gateway reports the delivered video parameters and the billed
 	// tokens on the nested vendor task. They describe the video our user
-	// received, so flatten them onto the snapshot; the gateway's own account and billing fields stay
-	// dropped by the allowlist above.
+	// received, so flatten them onto the snapshot; the gateway's own account
+	// and billing fields stay dropped by the allowlist above.
 	var typed pollEnvelope
 	if common.Unmarshal(body, &typed) == nil {
 		if nested := typed.Data.nestedTask(); nested != nil {
 			metadata := nested.Metadata
 			typed.Data.normalize()
-			if _, present := sanitized["total_tokens"]; !present && typed.Data.TotalTokens > 0 {
-				sanitized["total_tokens"] = typed.Data.TotalTokens
+			var content struct {
+				LastFrameURL string `json:"last_frame_url"`
 			}
-			if _, present := sanitized["last_frame_url"]; !present && metadata.Content.LastFrameURL != "" {
-				sanitized["last_frame_url"] = metadata.Content.LastFrameURL
-			}
-			if _, present := sanitized["video_created_at"]; !present && metadata.CreatedAt > 0 {
-				sanitized["video_created_at"] = metadata.CreatedAt
-			}
-			if _, present := sanitized["video_updated_at"]; !present && metadata.UpdatedAt > 0 {
-				sanitized["video_updated_at"] = metadata.UpdatedAt
-			}
+			_ = common.Unmarshal(metadata.Content, &content)
+			fillMissing(sanitized, "total_tokens", typed.Data.TotalTokens)
+			fillMissing(sanitized, "last_frame_url", content.LastFrameURL)
+			fillMissing(sanitized, "video_created_at", metadata.CreatedAt)
+			fillMissing(sanitized, "video_updated_at", metadata.UpdatedAt)
+			fillMissing(sanitized, "resolution", metadata.Resolution)
+			fillMissing(sanitized, "duration", metadata.Duration)
+			fillMissing(sanitized, "ratio", metadata.Ratio)
 			if common.GetJsonType(metadata.Seed) == "number" {
 				sanitized["seed"] = metadata.Seed
 			}
 			if common.GetJsonType(metadata.GenerateAudio) == "boolean" {
 				sanitized["generate_audio"] = metadata.GenerateAudio
-			}
-			if _, present := sanitized["resolution"]; !present && metadata.Resolution != "" {
-				sanitized["resolution"] = metadata.Resolution
-			}
-			if _, present := sanitized["duration"]; !present && metadata.Duration != 0 {
-				sanitized["duration"] = metadata.Duration
-			}
-			if _, present := sanitized["ratio"]; !present && metadata.Ratio != "" {
-				sanitized["ratio"] = metadata.Ratio
 			}
 		}
 	}
@@ -651,6 +641,20 @@ func (a *Adaptor) SanitizeTaskDataForTask(task *model.Task, body []byte) []byte 
 		return nil
 	}
 	return out
+}
+
+// fillMissing sets key to value when the snapshot has no value for it. Like
+// billing's normalize, it treats null, "" and 0 as missing; an empty value is
+// not stored.
+func fillMissing[T comparable](snapshot map[string]any, key string, value T) {
+	var zero T
+	if value == zero {
+		return
+	}
+	switch snapshot[key] {
+	case nil, "", float64(0):
+		snapshot[key] = value
+	}
 }
 
 // readLimited reads at most limit bytes from r, returning an error if the

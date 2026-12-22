@@ -7198,7 +7198,8 @@
     "Output tokens are 0": "輸出為 0",
     "Output tokens are not 0": "輸出非 0",
     "IP (exact match)": "IP（精確比對）",
-    "UA (contains)": "UA（模糊比對）",
-    "UA": "UA"
+    "UA": "UA",
+    "Prompt text": "提示詞",
+    "Video URL": "影片網址"
   }
 }

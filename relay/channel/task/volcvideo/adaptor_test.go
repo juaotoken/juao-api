@@ -323,6 +323,19 @@ func TestParseTaskResult(t *testing.T) {
 		assert.Equal(t, 50638, info.TotalTokens)
 	})
 
+	// Display-only fields must never fail the poll that bills the task.
+	t.Run("odd nested display fields do not stop settlement", func(t *testing.T) {
+		for _, metadata := range []string{`"content":[]`, `"content":"x"`, `"content":{"last_frame_url":false}`,
+			`"content":null`, `"seed":"x","generate_audio":[]`, `"created_at":{},"updated_at":"x"`} {
+			body := []byte(`{"code":"success","data":{"status":"SUCCESS","result_url":"https://x/y.mp4","data":{"task":{
+				"metadata":{` + metadata + `},"usage":{"total_tokens":48437}}}}}`)
+			info, err := a.ParseTaskResult(task, &http.Response{}, body)
+			require.NoError(t, err, metadata)
+			assert.Equal(t, 48437, info.TotalTokens, metadata)
+			assert.NotEmpty(t, a.SanitizeTaskData(body), metadata)
+		}
+	})
+
 	t.Run("total_tokens decodes from string, float, and rejects junk", func(t *testing.T) {
 		for raw, want := range map[string]int{`"50638"`: 50638, `50638.0`: 50638, `" 12 "`: 12, `-5`: 0, `"abc"`: 0, `1e20`: 0, `null`: 0, `true`: 0} {
 			body := []byte(`{"code":"success","data":{"status":"SUCCESS","result_url":"https://x/y.mp4","total_tokens":` + raw + `}}`)

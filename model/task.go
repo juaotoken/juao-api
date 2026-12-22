@@ -357,6 +357,23 @@ func ListUserTasksByPlatform(userID int, platform constant.TaskPlatform, status 
 	return tasks, total, err
 }
 
+// GetTaskData loads the stored data of the given tasks, keyed by task id. The
+// task lists omit that column.
+func GetTaskData(ids []int64) (map[int64]json.RawMessage, error) {
+	data := make(map[int64]json.RawMessage, len(ids))
+	if len(ids) == 0 {
+		return data, nil
+	}
+	var tasks []*Task
+	if err := DB.Select("id", "data").Where("id IN ?", ids).Find(&tasks).Error; err != nil {
+		return nil, err
+	}
+	for _, task := range tasks {
+		data[task.ID] = task.Data
+	}
+	return data, nil
+}
+
 func TaskGetAllTasks(startIdx int, num int, queryParams SyncTaskQueryParams) []*Task {
 	var tasks []*Task
 	var err error

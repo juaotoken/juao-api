@@ -16,6 +16,6 @@ func init() {
 		return volcvideo.ArkTaskObject(task)
 	})
 	service.RegisterTaskCallbackRenderer(model.TaskCallbackFormatTask, func(task *model.Task) any {
-		return dto.TaskResponse[any]{Code: "success", Data: TaskModel2Dto(task)}
+		return dto.TaskResponse[any]{Code: "success", Data: TaskModel2APIDto(task)}
 	})
 }

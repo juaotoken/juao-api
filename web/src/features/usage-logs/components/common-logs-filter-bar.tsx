@@ -100,7 +100,6 @@ function buildSearchSourceKey(values: {
   quota?: unknown
   output?: unknown
   ip?: unknown
-  userAgent?: unknown
   type?: unknown
 }) {
   return [
@@ -116,7 +115,6 @@ function buildSearchSourceKey(values: {
     values.quota,
     values.output,
     values.ip,
-    values.userAgent,
     Array.isArray(values.type) ? values.type.join(',') : values.type,
   ]
     .map((value) => String(value ?? ''))
@@ -172,7 +170,6 @@ export function CommonLogsFilterBar<TData>(
       quota: searchParams.quota,
       output: searchParams.output,
       ip: searchParams.ip,
-      userAgent: searchParams.userAgent,
       type: searchParams.type,
     }
     const filters: CommonLogFilters = {
@@ -190,7 +187,6 @@ export function CommonLogsFilterBar<TData>(
       quota: searchParams.quota,
       output: searchParams.output,
       ip: searchParams.ip || undefined,
-      userAgent: searchParams.userAgent || undefined,
     }
     return {
       sourceKey: buildSearchSourceKey(sourceValues),
@@ -210,7 +206,6 @@ export function CommonLogsFilterBar<TData>(
     searchParams.quota,
     searchParams.output,
     searchParams.ip,
-    searchParams.userAgent,
     searchParams.type,
   ])
   const [draft, setDraft] = useState<CommonLogDraft>(() => searchState)
@@ -291,8 +286,7 @@ export function CommonLogsFilterBar<TData>(
     !!filters.channel ||
     !!filters.requestId ||
     !!filters.upstreamRequestId ||
-    !!filters.ip ||
-    !!filters.userAgent
+    !!filters.ip
 
   const hasTypeFilter = logType !== LOG_TYPE_ALL_VALUE
   const hasAdditionalFilters =
@@ -310,7 +304,6 @@ export function CommonLogsFilterBar<TData>(
     filters.requestId,
     filters.upstreamRequestId,
     filters.ip,
-    filters.userAgent,
   ].filter(Boolean).length
   const sensitiveInputClass = sensitiveVisible
     ? undefined
@@ -581,14 +574,6 @@ export function CommonLogsFilterBar<TData>(
           className={sensitiveInputClass}
           value={filters.ip || ''}
           onChange={(e) => handleChange('ip', e.target.value)}
-          onKeyDown={handleKeyDown}
-        />
-      </LogsFilterField>
-      <LogsFilterField>
-        <LogsFilterInput
-          placeholder={t('UA (contains)')}
-          value={filters.userAgent || ''}
-          onChange={(e) => handleChange('userAgent', e.target.value)}
           onKeyDown={handleKeyDown}
         />
       </LogsFilterField>

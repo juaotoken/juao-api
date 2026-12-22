@@ -470,15 +470,15 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 
 // Volcengine Video tasks are rendered in one shape whichever upstream served
 // them; other platforms keep their stored data as is.
-func TestTaskModel2DtoUnifiesVolcVideoData(t *testing.T) {
+func TestTaskModel2APIDtoUnifiesVolcVideoData(t *testing.T) {
 	task := &model.Task{TaskID: "task_1", Platform: "500", Status: model.TaskStatusSuccess, Data: []byte(`{"result_url":"https://x/v.mp4","total_tokens":7}`)}
 	task.Properties.OriginModelName = "dreamina-seedance-2-5-260628-max"
 	var data map[string]any
-	require.NoError(t, common.Unmarshal(TaskModel2Dto(task).Data, &data))
+	require.NoError(t, common.Unmarshal(TaskModel2APIDto(task).Data, &data))
 	assert.Equal(t, "dreamina-seedance-2-5-260628-max", data["model"])
 	assert.EqualValues(t, 7, data["total_tokens"])
 	assert.Contains(t, data, "last_frame_url")
 
 	task.Platform = "501"
-	assert.JSONEq(t, `{"result_url":"https://x/v.mp4","total_tokens":7}`, string(TaskModel2Dto(task).Data))
+	assert.JSONEq(t, `{"result_url":"https://x/v.mp4","total_tokens":7}`, string(TaskModel2APIDto(task).Data))
 }

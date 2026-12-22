@@ -550,14 +550,7 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 	} else {
 		tx = LOG_DB.Where("logs.type = ?", logType)
 	}
-	// Only an exact username or IP narrows the rows a User-Agent search reads.
-	narrowed := (username != "" && !strings.Contains(username, "%")) || filter.IP != ""
-	if err = validateUserAgentSearchRange(filter, startTimestamp, endTimestamp, narrowed); err != nil {
-		return nil, 0, err
-	}
-	if tx, err = applyLogSearchFilter(tx, logType, filter); err != nil {
-		return nil, 0, err
-	}
+	tx = applyLogSearchFilter(tx, logType, filter)
 
 	if tx, err = applyExplicitLogTextFilter(tx, "logs.model_name", modelName); err != nil {
 		return nil, 0, err
@@ -586,15 +579,15 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 	if group != "" {
 		tx = tx.Where("logs."+logGroupCol+" = ?", group)
 	}
+	err = tx.Model(&Log{}).Count(&total).Error
+	if err != nil {
+		return nil, 0, err
+	}
 	order := "logs.created_at desc, logs.id desc"
 	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
 		order = clickHouseLogOrder("logs.")
 	}
-	if filter.scansRows() {
-		logs, total, err = findScannedLogPage(tx, order, startIdx, num)
-	} else if err = tx.Model(&Log{}).Count(&total).Error; err == nil {
-		err = tx.Order(order).Limit(num).Offset(startIdx).Find(&logs).Error
-	}
+	err = tx.Order(order).Limit(num).Offset(startIdx).Find(&logs).Error
 	if err != nil {
 		return nil, 0, err
 	}
@@ -657,9 +650,7 @@ func applyUserLogConditions(tx *gorm.DB, userId int, logType int, startTimestamp
 	} else {
 		tx = tx.Where("logs.user_id = ? and logs.type = ?", userId, logType)
 	}
-	if tx, err = applyLogSearchFilter(tx, logType, filter); err != nil {
-		return nil, err
-	}
+	tx = applyLogSearchFilter(tx, logType, filter)
 	if hideRetriedErrors && (logType == LogTypeUnknown || logType == LogTypeError) {
 		tx = excludeRetriedErrorLogs(tx, "user_id", userId)
 	}
@@ -691,21 +682,9 @@ func applyUserLogConditions(tx *gorm.DB, userId int, logType int, startTimestamp
 // GetUserLogs 查询某用户自己的日志。hideRetriedErrors 为真时只保留每个请求的
 // 最终结果（见 excludeRetriedErrorLogs），普通用户走这条；管理员查自己的日志不隐藏。
 func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, startIdx int, num int, group string, requestId string, upstreamRequestId string, filter LogSearchFilter, hideRetriedErrors bool) (logs []*Log, total int64, err error) {
-	if err := validateUserAgentSearchRange(filter, startTimestamp, endTimestamp, true); err != nil {
-		return nil, 0, err
-	}
 	tx, err := applyUserLogConditions(LOG_DB, userId, logType, startTimestamp, endTimestamp, modelName, tokenName, group, requestId, upstreamRequestId, filter, hideRetriedErrors)
 	if err != nil {
 		return nil, 0, err
-	}
-	if filter.scansRows() {
-		logs, total, err = findScannedLogPage(tx, "logs.id desc", startIdx, num)
-		if err != nil {
-			common.SysError("failed to search user logs: " + err.Error())
-			return nil, 0, errors.New("查询日志失败")
-		}
-		formatUserLogs(logs, startIdx)
-		return logs, total, nil
 	}
 	err = tx.Model(&Log{}).Limit(logSearchCountLimit).Count(&total).Error
 	if err != nil {

@@ -215,9 +215,6 @@ export function buildApiParams(config: {
       ? { output_filter: searchParams.output }
       : {}),
     ...(searchParams.ip ? { ip: String(searchParams.ip).trim() } : {}),
-    ...(searchParams.userAgent
-      ? { user_agent: String(searchParams.userAgent).trim() }
-      : {}),
     ...buildTimeRangeParams(searchParams, false),
   }
 

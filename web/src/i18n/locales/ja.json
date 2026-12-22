@@ -7150,7 +7150,8 @@
     "Output tokens are 0": "出力が 0",
     "Output tokens are not 0": "出力が 0 以外",
     "IP (exact match)": "IP（完全一致）",
-    "UA (contains)": "UA（部分一致）",
-    "UA": "UA"
+    "UA": "UA",
+    "Prompt text": "プロンプト",
+    "Video URL": "動画 URL"
   }
 }

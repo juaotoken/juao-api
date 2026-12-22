@@ -231,6 +231,31 @@ export function TaskDetailsDialog(props: TaskDetailsDialogProps) {
                 mono
               />
             ) : null}
+            {props.log.admin_info?.prompt ? (
+              <DetailRow
+                label={t('Prompt text')}
+                value={
+                  <span className='[overflow-wrap:anywhere] whitespace-pre-wrap'>
+                    {props.log.admin_info.prompt}
+                  </span>
+                }
+              />
+            ) : null}
+            {props.log.admin_info?.video_url ? (
+              <DetailRow
+                label={t('Video URL')}
+                value={
+                  <a
+                    href={props.log.admin_info.video_url}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    className='text-primary break-all hover:underline'
+                  >
+                    {props.log.admin_info.video_url}
+                  </a>
+                }
+              />
+            ) : null}
             {plugin ? (
               <>
                 <DetailRow

@@ -7198,7 +7198,8 @@
     "Output tokens are 0": "输出为 0",
     "Output tokens are not 0": "输出非 0",
     "IP (exact match)": "IP（精确匹配）",
-    "UA (contains)": "UA（模糊匹配）",
-    "UA": "UA"
+    "UA": "UA",
+    "Prompt text": "提示词",
+    "Video URL": "视频地址"
   }
 }

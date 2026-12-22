@@ -26,7 +26,6 @@ describe('convertToExportFilters', () => {
         quota: 'zero',
         output: 'nonzero',
         ip: '1.2.3.4',
-        userAgent: 'curl',
       }),
       '2'
     )
@@ -47,7 +46,6 @@ describe('convertToExportFilters', () => {
       quota_filter: 'zero',
       output_filter: 'nonzero',
       ip: '1.2.3.4',
-      user_agent: 'curl',
     })
   })
 

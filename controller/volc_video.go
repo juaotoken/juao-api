@@ -76,7 +76,7 @@ func RelayVolcVideoList(c *gin.Context) {
 	}
 	items := make([]*dto.TaskDto, 0, len(tasks))
 	for _, task := range tasks {
-		items = append(items, relay.TaskModel2Dto(task))
+		items = append(items, relay.TaskModel2APIDto(task))
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"object":    "list",

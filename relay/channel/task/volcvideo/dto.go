@@ -69,9 +69,7 @@ type pollNestedMetadata struct {
 	// poll that bills the task.
 	Seed          json.RawMessage `json:"seed"`
 	GenerateAudio json.RawMessage `json:"generate_audio"`
-	Content       struct {
-		LastFrameURL string `json:"last_frame_url"`
-	} `json:"content"`
+	Content       json.RawMessage `json:"content"`
 }
 
 type pollNestedUsage struct {

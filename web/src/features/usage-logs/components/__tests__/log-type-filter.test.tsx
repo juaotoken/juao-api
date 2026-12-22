@@ -163,7 +163,7 @@ it('filters by cost together with the log type and sends quota_filter to the API
   )
 })
 
-it('sends the IP, User-Agent and output filters to the API and clears them on reset', async () => {
+it('sends the IP and output filters to the API and clears them on reset', async () => {
   const router = await renderFilter()
   await userEvent.click(screen.getByRole('combobox', { name: 'Output Tokens' }))
   await userEvent.click(
@@ -174,15 +174,10 @@ it('sends the IP, User-Agent and output filters to the API and clears them on re
     screen.getByPlaceholderText('IP (exact match)'),
     ' 1.2.3.4 '
   )
-  await userEvent.type(
-    screen.getByPlaceholderText('UA (contains)'),
-    'claude-cli'
-  )
   await userEvent.click(screen.getByRole('button', { name: 'Search' }))
   await waitFor(() =>
     expect(router.state.location.search).toMatchObject({
       output: 'zero',
-      userAgent: 'claude-cli',
       page: 1,
     })
   )
@@ -196,13 +191,12 @@ it('sends the IP, User-Agent and output filters to the API and clears them on re
   ).toMatchObject({
     output_filter: 'zero',
     ip: '1.2.3.4',
-    user_agent: 'claude-cli',
   })
 
   await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
   await waitFor(() => {
     expect(router.state.location.search).not.toHaveProperty('ip')
-    expect(router.state.location.search).not.toHaveProperty('userAgent')
+    expect(screen.queryByPlaceholderText(/^UA/)).not.toBeInTheDocument()
     expect(router.state.location.search).not.toHaveProperty('output')
   })
 })

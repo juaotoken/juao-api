@@ -7198,7 +7198,8 @@
     "Output tokens are 0": "Output tokens are 0",
     "Output tokens are not 0": "Output tokens are not 0",
     "IP (exact match)": "IP (exact match)",
-    "UA (contains)": "UA (contains)",
-    "UA": "UA"
+    "UA": "UA",
+    "Prompt text": "Prompt text",
+    "Video URL": "Video URL"
   }
 }

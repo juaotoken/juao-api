@@ -12,10 +12,12 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay"
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
+	"github.com/QuantumNous/new-api/relay/channel/task/volcvideo"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/types"
@@ -415,8 +417,42 @@ func GetAllTask(c *gin.Context) {
 	queryParams := model.SyncTaskQueryParams{Platform: constant.TaskPlatform(c.Query("platform")), TaskID: c.Query("task_id"), Status: c.Query("status"), Action: c.Query("action"), StartTimestamp: startTimestamp, EndTimestamp: endTimestamp, ChannelID: c.Query("channel_id")}
 	items := model.TaskGetAllTasks(pageInfo.GetStartIdx(), pageInfo.GetPageSize(), queryParams)
 	pageInfo.SetTotal(int(model.TaskCountAllTasks(queryParams)))
-	pageInfo.SetItems(tasksToDto(items, true, c.GetInt("role")))
+	views := tasksToDto(items, true, c.GetInt("role"))
+	addVideoTaskDetails(c, items, views)
+	pageInfo.SetItems(views)
 	common.ApiSuccess(c, pageInfo)
+}
+
+// addVideoTaskDetails gives administrators the prompt and the video link of
+// Volcengine Video tasks. It is only for the admin list: the users' own list
+// carries neither.
+func addVideoTaskDetails(c *gin.Context, tasks []*model.Task, views []*dto.TaskDto) {
+	platform := constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeVolcVideo))
+	var ids []int64
+	for _, task := range tasks {
+		if task.Platform == platform {
+			ids = append(ids, task.ID)
+		}
+	}
+	data, err := model.GetTaskData(ids)
+	if err != nil {
+		logger.LogWarn(c, "load video task details failed: "+err.Error())
+	}
+	for i, task := range tasks {
+		if task.Platform != platform {
+			continue
+		}
+		detailed := *task
+		detailed.Data = data[task.ID]
+		prompt, videoURL := volcvideo.PromptAndVideoURL(&detailed)
+		if prompt == "" && videoURL == "" {
+			continue
+		}
+		if views[i].AdminInfo == nil {
+			views[i].AdminInfo = &dto.TaskAdminInfo{}
+		}
+		views[i].AdminInfo.Prompt, views[i].AdminInfo.VideoURL = prompt, videoURL
+	}
 }
 
 func GetUserTask(c *gin.Context) {

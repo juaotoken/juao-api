@@ -7150,7 +7150,8 @@
     "Output tokens are 0": "Вывод равен 0",
     "Output tokens are not 0": "Вывод не 0",
     "IP (exact match)": "IP (точное совпадение)",
-    "UA (contains)": "UA (содержит)",
-    "UA": "UA"
+    "UA": "UA",
+    "Prompt text": "Текст промпта",
+    "Video URL": "URL видео"
   }
 }
