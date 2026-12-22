@@ -187,6 +187,9 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
 
       return result.data || DEFAULT_LOGS_DATA
     },
+    // A User-Agent search is a slow scan and is rejected outside its allowed
+    // time range: show the reason at once instead of repeating the request.
+    ...(searchParams.userAgent && { retry: false }),
     placeholderData: (previousData, previousQuery) => {
       if (
         previousQuery?.queryKey[1] === logCategory &&

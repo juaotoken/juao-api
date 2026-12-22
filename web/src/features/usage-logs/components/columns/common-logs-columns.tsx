@@ -548,6 +548,7 @@ export function useCommonLogsColumns(
           id: 'user',
           header: t('User'),
           accessorFn: (row) => row.username,
+          size: 120,
           cell: function UserCell({ row }) {
             const {
               sensitiveVisible,
@@ -715,10 +716,12 @@ export function useCommonLogsColumns(
           )
         },
         meta: { label: t('Stream') },
+        size: 90,
       },
       {
         accessorKey: 'prompt_tokens',
         header: 'Tokens',
+        size: 125,
         cell: ({ row }) => {
           const log = row.original
           if (!isDisplayableLogType(log.type)) return null
@@ -791,6 +794,7 @@ export function useCommonLogsColumns(
       },
       {
         accessorKey: 'quota',
+        size: 110,
         header: t('Cost'),
         cell: ({ row }) => {
           const log = row.original
@@ -810,6 +814,7 @@ export function useCommonLogsColumns(
 
       {
         accessorKey: 'use_time',
+        size: 120,
         header: t('Timing'),
         cell: ({ row }) => {
           const log = row.original
@@ -849,7 +854,7 @@ export function useCommonLogsColumns(
           )
         },
         meta: { label: t('IP') },
-        size: 140,
+        size: 125,
       },
       {
         id: 'user_agent',
@@ -863,7 +868,7 @@ export function useCommonLogsColumns(
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <span className='text-muted-foreground block max-w-[200px] truncate' />
+                    <span className='text-muted-foreground block max-w-[180px] truncate' />
                   }
                 >
                   {userAgent}
@@ -876,7 +881,7 @@ export function useCommonLogsColumns(
           )
         },
         meta: { label: t('UA') },
-        size: 200,
+        size: 190,
       },
 
       {
