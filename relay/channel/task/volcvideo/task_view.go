@@ -12,6 +12,7 @@ import (
 // taskSnapshot reads the stored task data of any upstream: the shared snapshot
 // fields, or the official Ark task object (content, usage, created_at).
 type taskSnapshot struct {
+	Status         string     `json:"status"`
 	Model          string     `json:"model"`
 	Description    string     `json:"description"`
 	ResultURL      string     `json:"result_url"`
@@ -65,7 +66,9 @@ func taskTotalTokens(task *model.Task, snapshot taskSnapshot) int {
 // TaskDataView is the "data" object clients read on GET
 // /v1/video/generations/{id} and in its callback. Upstreams report different
 // fields in different places; this renders one shape for all of them, with
-// every field always present ("" or 0 when unknown). An Ark-protocol task
+// every field always present ("" or 0 when unknown). status uses Ark's official
+// vocabulary (succeeded, failed, ...); the enclosing response keeps the
+// gateway's own (SUCCESS, FAILURE, ...), which clients poll on. An Ark-protocol task
 // additionally keeps the official Ark fields its clients already read.
 func TaskDataView(task *model.Task) json.RawMessage {
 	snapshot := readTaskSnapshot(task)
@@ -107,7 +110,7 @@ func TaskDataView(task *model.Task) json.RawMessage {
 		}
 	}
 	maps.Copy(view, map[string]any{
-		"status":           string(task.Status),
+		"status":           officialTaskStatus(task, snapshot.Status),
 		"progress":         task.Progress,
 		"model":            firstText(snapshot.Model, task.Properties.OriginModelName),
 		"description":      firstText(snapshot.Description, request.Prompt),

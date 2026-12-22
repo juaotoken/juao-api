@@ -129,6 +129,16 @@ func arkStatus(status model.TaskStatus) string {
 	}
 }
 
+// officialTaskStatus is the task's status in Ark's vocabulary. The platform
+// only knows "failed", so an upstream "expired" or "cancelled" is kept.
+func officialTaskStatus(task *model.Task, upstreamStatus string) string {
+	status := arkStatus(task.Status)
+	if status == "failed" && (upstreamStatus == "expired" || upstreamStatus == "cancelled") {
+		return upstreamStatus
+	}
+	return status
+}
+
 // ArkStatusFilter maps an Ark list filter.status value to the platform
 // statuses it selects. ok is false for a value Ark does not define. Ark's
 // "cancelled" selects nothing: the gateway never cancels a task.
@@ -166,11 +176,9 @@ func ArkTaskObject(task *model.Task) map[string]any {
 	}
 
 	object["id"] = task.TaskID
-	status := arkStatus(task.Status)
-	if upstreamStatus, _ := object["status"].(string); !(status == "failed" && (upstreamStatus == "expired" || upstreamStatus == "cancelled")) {
-		object["status"] = status
-	}
-	switch status {
+	upstreamStatus, _ := object["status"].(string)
+	object["status"] = officialTaskStatus(task, upstreamStatus)
+	switch arkStatus(task.Status) {
 	case "succeeded":
 		content, _ := object["content"].(map[string]any)
 		if content == nil {

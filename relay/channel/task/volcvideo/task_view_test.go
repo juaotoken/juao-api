@@ -57,7 +57,7 @@ func taskDataView(t *testing.T, task *model.Task) map[string]any {
 // Clients read one shape whichever upstream served the task.
 func TestTaskDataViewIsTheSameForEveryUpstream(t *testing.T) {
 	want := map[string]any{
-		"status": "SUCCESS", "progress": "100%", "result_url": "https://x/v.mp4", "last_frame_url": "https://x/f.png",
+		"status": "succeeded", "progress": "100%", "result_url": "https://x/v.mp4", "last_frame_url": "https://x/f.png",
 		"fail_reason": "", "description": "a cat", "duration": float64(5), "resolution": "480p", "ratio": "16:9",
 		"total_tokens": float64(48437), "video_created_at": float64(1000), "video_updated_at": float64(1100),
 	}
@@ -137,6 +137,7 @@ func TestTaskDataViewOfUnfinishedAndFailedTasks(t *testing.T) {
 		got := taskDataView(t, task)
 		assert.Equal(t, keys, slices.Sorted(maps.Keys(got)))
 		assert.Equal(t, "", got["result_url"], "the gateway puts the error text in result_url")
+		assert.Equal(t, "failed", got["status"])
 		assert.Equal(t, "audio is too short", got["fail_reason"])
 		assert.EqualValues(t, 0, got["total_tokens"], "the submit-time estimate is not usage")
 		assert.Equal(t, map[string]any{}, ArkTaskObject(task)["usage"])
@@ -149,9 +150,16 @@ func TestTaskDataViewOfUnfinishedAndFailedTasks(t *testing.T) {
 		task.Data = []byte(`{"id":"task_upstream","task_id":"task_upstream","object":"video","model":"m","status":"queued","progress":0,"created_at":1}`)
 		got := taskDataView(t, task)
 		assert.Equal(t, keys, slices.Sorted(maps.Keys(got)))
-		assert.Equal(t, "SUBMITTED", got["status"])
+		assert.Equal(t, "queued", got["status"])
 		assert.EqualValues(t, 0, got["total_tokens"])
 		assert.NotContains(t, string(TaskDataView(task)), "task_upstream", "the upstream task id is private")
+	})
+
+	t.Run("an official terminal status is kept", func(t *testing.T) {
+		task := polledTask(t, FormatArk, "doubao-seedance-2-5-260628", `{"id":"cgt-1","status":"expired"}`)
+		task.Status, task.PrivateData.ResultURL = model.TaskStatusFailure, ""
+		assert.Equal(t, "expired", taskDataView(t, task)["status"])
+		assert.Equal(t, "expired", ArkTaskObject(task)["status"])
 	})
 
 	t.Run("unreadable data still renders", func(t *testing.T) {
